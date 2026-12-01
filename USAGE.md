@@ -36,7 +36,7 @@ the hook steps aside and your session carries on unaffected.
 
 | Component | `clover-for-security-teams` | `clover-for-developers` |
 | :-- | :-- | :-- |
-| `SessionStart` hook | Check for a newer version, at most once a day (`async`) | Same |
+| `SessionStart` hook | Check for a newer version, at most once a day (`async`); off with `CLOVER_CLAUDE_SELF_UPDATE=0` / `CLOVER_CODEX_SELF_UPDATE=0` ([details](README.md#turning-off-automatic-updates)) | Same |
 | Skill | `ask-clover` — security reviews, threats, required controls | `ask-clover-developer` — review the change you are working on, read back your reviews |
 | MCP server | HTTP, at your Clover environment | HTTP, at your Clover environment |
 

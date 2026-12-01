@@ -65,6 +65,12 @@ roll out updates yourself.
 | Devin | Not supported |
 | Kiro | Not supported |
 
+The Clover MCP plugins (`clover-for-security-teams`, `clover-for-developers`)
+check for a newer version once a day. Turn this off with the same per-agent
+variable: `CLOVER_CODEX_SELF_UPDATE=0` in Codex, `CLOVER_CLAUDE_SELF_UPDATE=0`
+in Claude Code (for a Claude Code fleet, set it in the `env` of your managed
+settings).
+
 Set the variable in the environment the agent starts from; for a fleet, set it
 through your MDM. `0`, `false`, `off` and `no` all turn updates off. With
 updates off, Clover makes no network request to check for a new version.
