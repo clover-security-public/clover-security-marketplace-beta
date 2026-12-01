@@ -39,10 +39,11 @@ case "$FULL_VERSION" in
   *-beta*|*-local*) exit 0 ;;
 esac
 
-# Off switch, checked before anything is written or fetched: the agent's own
-# CLOVER_<AGENT>_SELF_UPDATE, the same variable and values as Kura's.
+# Off switch, checked before anything is written or fetched, with the same
+# variables and values as Kura's: CLOVER_SELF_UPDATE turns off every Clover
+# update, and the agent's own CLOVER_<AGENT>_SELF_UPDATE wins when set.
 # 0 (or false/off/no) turns the check off; anything else leaves it on.
-case "$(printf '%s' "${!SELF_UPDATE_VAR:-}" | tr '[:upper:]' '[:lower:]')" in
+case "$(printf '%s' "${!SELF_UPDATE_VAR:-${CLOVER_SELF_UPDATE:-}}" | tr '[:upper:]' '[:lower:]')" in
   0|false|off|no) exit 0 ;;
 esac
 

@@ -101,7 +101,7 @@ An org admin sets it up once, with no developer machine involved:
      "env": {
        "CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID": "secret:org:CLOVER_KURA_CLIENT_ID",
        "CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET": "secret:org:CLOVER_KURA_CLIENT_SECRET",
-       "CLOVER_DEVIN_SELF_UPDATE": "off"
+       "CLOVER_SELF_UPDATE": "off"
      }
    }
    ```
@@ -353,9 +353,9 @@ Devin has no marketplace autoUpdate, so the plugin's own check is the only
 automatic path; the local channel (a symlinked working tree) is exempt. Manual
 refresh is still `devin plugins update clover`.
 
-`CLOVER_DEVIN_SELF_UPDATE=0` (or `false`/`off`/`no`) opts out, as
-`CLOVER_CURSOR_SELF_UPDATE` and `CLOVER_CODEX_SELF_UPDATE` do for their
-surfaces. Devin cloud sessions should set it: each one installs the plugin from
+`CLOVER_SELF_UPDATE=0` (or `false`/`off`/`no`) turns updates off, as it does
+for every Clover plugin; `CLOVER_DEVIN_SELF_UPDATE` does the same for Devin
+alone. Devin cloud sessions should set it: each one installs the plugin from
 its managed manifest at start, so there is nothing to update. Set it in the
 manifest entry's `env` block beside the credentials.
 

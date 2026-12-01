@@ -337,7 +337,9 @@ fi
 
 URL="https://github.com/$REPO/releases/download/v${PLUGIN_VERSION}/${ASSET_NAME}"
 DOWNLOAD="$BINARY_DIR/.download-${ASSET_NAME}"
-curl -sL "$URL" -o "$DOWNLOAD" 2>/dev/null
+# Bounded inside the SessionStart hook's 10s timeout, so a stalled
+# download fails here and the session starts without waiting on it.
+curl -sL --connect-timeout 3 --max-time 6 "$URL" -o "$DOWNLOAD" 2>/dev/null
 if [ -s "$DOWNLOAD" ] && install_verified "$DOWNLOAD"; then
   rm -f "$DOWNLOAD"
   exit 0

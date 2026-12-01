@@ -152,7 +152,9 @@ if [ "$CHANNEL" != "public" ]; then
 fi
 
 DOWNLOAD="$BINARY_DIR/.download-${ASSET_NAME}"
-curl -sL "https://github.com/$REPO/releases/download/v${FULL_VERSION}/${ASSET_NAME}" -o "$DOWNLOAD" 2>/dev/null
+# Bounded inside the SessionStart hook's 10s timeout, so a stalled
+# download fails here and the session starts without waiting on it.
+curl -sL --connect-timeout 3 --max-time 6 "https://github.com/$REPO/releases/download/v${FULL_VERSION}/${ASSET_NAME}" -o "$DOWNLOAD" 2>/dev/null
 if [ -s "$DOWNLOAD" ] && install_verified "$DOWNLOAD"; then
   rm -f "$DOWNLOAD"
   exit 0

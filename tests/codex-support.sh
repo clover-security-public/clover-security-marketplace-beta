@@ -303,7 +303,7 @@ done
 # claude CLI. Without the argument it stays Claude Code's update path.
 # The update switches must not leak in from the caller's environment; each
 # case below sets its own.
-unset CLOVER_CLAUDE_SELF_UPDATE CLOVER_CODEX_SELF_UPDATE
+unset CLOVER_SELF_UPDATE CLOVER_CLAUDE_SELF_UPDATE CLOVER_CODEX_SELF_UPDATE
 UPDATE_BIN="$TEST_DIR/update-bin"
 mkdir -p "$UPDATE_BIN"
 cat > "$UPDATE_BIN/curl" <<'EOF'
