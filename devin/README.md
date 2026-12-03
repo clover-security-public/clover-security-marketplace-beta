@@ -47,6 +47,18 @@ notice — once per session, not per prompt. A hook cannot tell a Devin cloud
 session from a local one, so the notice names both fixes: the command above on
 the developer's own machine, and, for cloud sessions, org secrets an admin
 passes to the plugin through its manifest `env`, with a link to the setup docs.
+When the credentials arrived as literal `secret:...` references (an org install
+reaching a local Devin CLI or Desktop, see **Devin Cloud sessions**), the notice
+says so instead and names only the local fixes: `configure.sh`, or an
+MDM-written `~/.devin/clover/env.sh`.
+
+The notice is context for the agent, not text for the reply: the agent mentions
+it once, briefly, only where it does not change the output the user asked for,
+and not at all when the prompt asks for a specific output or the session looks
+automated. To turn it off entirely, set
+`CLOVER_SECURITY_KURA_PLUGIN_SETUP_NOTICE` to `off` (or `0`/`false`/`no`) —
+as a plain value in the manifest entry's `env` block beside the credentials, or
+in the developer's environment.
 
 > **Workspace trust is required.** Devin ignores project config *and hooks* in an
 > untrusted workspace, silently. The first `devin` run in a repo prompts to trust
