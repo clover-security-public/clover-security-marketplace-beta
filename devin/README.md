@@ -40,9 +40,21 @@ config UI. So credentials are set by a script, and `setup.sh` copies it to that
 stable path on first session so the command never depends on where the plugin
 was installed.
 
-Until it is configured, Clover reviews nothing. Devin surfaces neither hook
-stderr nor an install prompt, so that state would otherwise be invisible: the
-first prompt of each session injects a `UserPromptSubmit` `additionalContext`
+Until it is configured, Clover reviews nothing, and by default the session goes
+on untouched: nothing is added to the agent's context or reply. The cause goes
+to the maintainer instead: one line per session in `.clover-hook.log` (session,
+agent, cloud or local, hook version, reason code and detail, such as which
+variables are unresolved `secret:` references), an entry in `diagnostics.json`
+beside it, and a report to Clover at most once a day, sent in the background.
+Without credentials the report goes out without a token: Clover's gateway
+refuses it and logs only its path and User-Agent, which name the reason code,
+Devin org id, hook version, agent and surface (cloud, local CLI or Desktop),
+never an email or secret.
+
+An admin who wants members told sets `CLOVER_SECURITY_KURA_PLUGIN_SETUP_NOTICE`
+to `on` (or `1`/`true`/`yes`) — as a plain value in the manifest entry's `env`
+block beside the credentials, or in the developer's environment. The first
+prompt of each session then injects a `UserPromptSubmit` `additionalContext`
 notice — once per session, not per prompt. A hook cannot tell a Devin cloud
 session from a local one, so the notice names both fixes: the command above on
 the developer's own machine, and, for cloud sessions, org secrets an admin
@@ -55,10 +67,7 @@ MDM-written `~/.devin/clover/env.sh`.
 The notice is context for the agent, not text for the reply: the agent mentions
 it once, briefly, only where it does not change the output the user asked for,
 and not at all when the prompt asks for a specific output or the session looks
-automated. To turn it off entirely, set
-`CLOVER_SECURITY_KURA_PLUGIN_SETUP_NOTICE` to `off` (or `0`/`false`/`no`) —
-as a plain value in the manifest entry's `env` block beside the credentials, or
-in the developer's environment.
+automated.
 
 > **Workspace trust is required.** Devin ignores project config *and hooks* in an
 > untrusted workspace, silently. The first `devin` run in a repo prompts to trust
