@@ -48,8 +48,9 @@ variables are unresolved `secret:` references), an entry in `diagnostics.json`
 beside it, and a report to Clover at most once a day, sent in the background.
 Without credentials the report goes out without a token: Clover's gateway
 refuses it and logs only its path and User-Agent, which name the reason code,
-Devin org id, hook version, agent and surface (cloud, local CLI or Desktop),
-never an email or secret.
+Devin org id (a Teams account's `account-…` id), hook version, agent and
+surface (cloud, local CLI or Desktop). Its body carries no email, and nothing
+in it names a secret.
 
 An admin who wants members told sets `CLOVER_SECURITY_KURA_PLUGIN_SETUP_NOTICE`
 to `on` (or `1`/`true`/`yes`) — as a plain value in the manifest entry's `env`
