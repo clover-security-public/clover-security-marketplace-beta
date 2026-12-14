@@ -111,6 +111,14 @@ if [ "$SUB" = "track-plan-write" ]; then
   exit 0
 fi
 
+# shell-executed fires after every shell command, so it takes the same direct
+# route: the binary only string-matches the command and, for a push or a new
+# pull request, starts a detached branch report that Cursor never waits on.
+if [ "$SUB" = "shell-executed" ]; then
+  [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" cursor-shell-executed >/dev/null 2>&1
+  exit 0
+fi
+
 if ! command -v jq >/dev/null 2>&1 || [ ! -x "$BIN" ]; then
   echo "clover: fail-open (missing jq or binary) bin=$BIN" >&2
   safe_default; exit 0

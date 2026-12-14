@@ -12,6 +12,12 @@
         "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" log-prompt"
       }
     ],
+    "afterShellExecution": [
+      {
+        "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" shell-executed",
+        "timeout": 10
+      }
+    ],
     "afterFileEdit": [
       {
         "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" track-plan-write"

@@ -46,6 +46,7 @@ set "SUB=cursor-review-plan-stop"
 if /I "%~1"=="setup" set "SUB=cursor-setup"
 if /I "%~1"=="log-prompt" set "SUB=cursor-log-prompt"
 if /I "%~1"=="track-plan-write" set "SUB=cursor-track-plan-write"
+if /I "%~1"=="shell-executed" set "SUB=cursor-shell-executed"
 
 "%BIN%" %SUB%
 exit /b %ERRORLEVEL%
