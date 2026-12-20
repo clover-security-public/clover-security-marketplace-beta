@@ -110,6 +110,9 @@ expect "no jq: the editor prompt still runs the upkeep" "$(called cursor-agents-
 # silently (cursor_agents_window.go).
 printf '{"attempted":"missing","attemptedAt":"2026-12-14T00:00:00Z"}' > "$STATE_DIR/agents-window-registration.json"
 hook "$EDITOR" log-prompt 2>"$TEST_DIR/stderr" >/dev/null
+# Its detached upkeep must not land in a later case's calls.
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(called cursor-agents-window-setup)" = 1 ] && break; sleep 0.2; done
+expect "the upkeep finished before the next case" "$(called cursor-agents-window-setup)" 1
 expect "no notice for a missing registration" "$(cat "$TEST_DIR/stderr")" ""
 rm -f "$STATE_DIR/agents-window-registration.json"
 
