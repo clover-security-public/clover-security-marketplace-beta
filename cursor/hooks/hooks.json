@@ -37,7 +37,7 @@
     "afterShellExecution": [
       {
         "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" shell-executed",
-        "timeout": 10
+        "timeout": 11
       }
     ],
     "afterFileEdit": [
