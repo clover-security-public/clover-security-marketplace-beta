@@ -11,7 +11,7 @@
 # surface on stderr, which Cursor captures in its cursor.hooks output log.
 #
 # Subcommands (set in hooks.json):
-#   log-prompt        beforeSubmitPrompt -> audit prompt + drop generation marker;
+#   log-prompt        beforeSubmitPrompt -> start the detached prompt audit + drop generation marker;
 #                     a finished implementation review goes back as additional_context
 #   review-plan-stop  stop          -> review plan files this chat wrote this generation,
 #                     then submit the chat's diff for implementation review (silent)
@@ -60,8 +60,10 @@ CODING_AGENT="Cursor"
 CLOVER_FOLLOWUP_PREFIX="Clover security review rejected the plan."
 
 # The prompt waits for log-prompt, so it gets PROMPT_BUDGET seconds from here:
-# the credential search below and the prompt audit both end by then, and the
-# prompt goes through without Clover (fail open) if either runs out.
+# the credential search below ends by then, and so does the audit when it has
+# to post inline (the binary normally hands the post to a detached send and
+# returns at once); the prompt goes through without Clover (fail open) if
+# either runs out.
 HOOK_START="$(date +%s)"
 PROMPT_BUDGET=5
 
@@ -556,11 +558,14 @@ $deny_reasons"
     claude_in="$(jq -nc --arg s "$session" --arg c "$cwd" --arg p "$prompt" \
       --arg an "$AGENT_NAME" --arg ca "$CODING_AGENT" --arg av "$AGENT_VERSION" --argjson rp "$REPORT" \
       '{session_id:$s, cwd:$c, agentName:$an, codingAgent:$ca, agentVersion:$av, prompt:$p} + $rp')"
-    # Fire-and-forget audit; binary stdout suppressed so our protocol JSON
-    # below is the only thing Cursor parses. stderr passes through to Cursor.
-    # CLOVER_HOOK_DEADLINE ends every backend request the binary makes, the
-    # token fetch included, PROMPT_BUDGET seconds after this hook started; a
-    # request it cuts fails open (net.go hookDeadline).
+    # Fire-and-forget audit: the binary writes the prompt to a private file in
+    # the state dir and starts a detached send-prompt that posts it, so the
+    # prompt never waits on the network (prompt_send.go). Binary stdout
+    # suppressed so our protocol JSON below is the only thing Cursor parses.
+    # stderr passes through to Cursor. CLOVER_HOOK_DEADLINE ends every backend
+    # request this process makes, PROMPT_BUDGET seconds after this hook
+    # started: only an inline post, when the send cannot start, makes any; a
+    # request it cuts fails open (net.go hookDeadline). The send keeps its own.
     printf '%s' "$claude_in" | CLOVER_HOOK_DEADLINE="$(( HOOK_START + PROMPT_BUDGET ))" \
       "$BIN" log-prompt >/dev/null || true
     prompt_reply
