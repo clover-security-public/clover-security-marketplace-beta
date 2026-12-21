@@ -38,7 +38,16 @@ SUB="${1:-}"
 # only on the daemon's payload, which alone carries cursor_version "headless";
 # elsewhere the plugin's own hook already covers the event.
 HEADLESS_ONLY=""
-for _arg in "$@"; do [ "$_arg" = "--headless-only" ] && HEADLESS_ONLY=1; done
+# --tool-hooks marks the stop entry of a hooks.json that registers the tool
+# hooks (preToolUse / postToolUse): the chat's own edit marks then decide what
+# its stop submits. Cursor may run an older hooks.json from memory after a
+# refresh rewrote it (cursor_plugin_hooks.go); its stop carries no marker, and
+# the binary judges the chat by its working tree instead.
+TOOL_HOOKS=""
+for _arg in "$@"; do
+  [ "$_arg" = "--headless-only" ] && HEADLESS_ONLY=1
+  [ "$_arg" = "--tool-hooks" ] && TOOL_HOOKS=1
+done
 
 # When this launcher started, so the binary's hook_duration log line can report
 # the time spent here before it ran (since_launch_ms). Only bash 5 has the clock
@@ -408,9 +417,14 @@ case "$SUB" in
     # submitted for implementation review: silently, since the stop's only
     # output (followup_message) shows in the chat as the developer's own
     # message. A later tool hook or prompt collects the review.
-    submit_impl() { printf '%s' "$IN" | "$BIN" cursor-stop-implementation-review >/dev/null 2>&1 || true; }
+    submit_impl() { printf '%s' "$IN" | "$BIN" cursor-stop-implementation-review ${TOOL_HOOKS:+--tool-hooks} >/dev/null 2>&1 || true; }
     loops="$(printf '%s' "$IN" | jq -r '.loop_count // 0' 2>/dev/null)"
-    new_plans="$(printf '%s' "$IN" | "$BIN" cursor-stop-plans 2>/dev/null)"
+    # CLOVER_CURSOR_STOP_SUBMITS tells cursor-stop-plans that submit_impl
+    # follows, so it starts no submit of its own: an older copy of this script,
+    # which a binary self-update may leave in place, sets nothing and has no
+    # submit_impl, so there the binary submits from a detached process
+    # (cursor-stop-bridge).
+    new_plans="$(printf '%s' "$IN" | CLOVER_CURSOR_STOP_SUBMITS=1 "$BIN" cursor-stop-plans 2>/dev/null)"
     [ -z "$new_plans" ] && { submit_impl; exit 0; }
     if [ "${loops:-0}" -ge 3 ] 2>/dev/null; then
       # Loop guard: stop re-reviewing after repeated denies (belt and braces
