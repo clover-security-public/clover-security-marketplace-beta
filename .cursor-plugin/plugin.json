@@ -9,5 +9,7 @@
   },
   "homepage": "https://github.com/clover-security-public/agentic-security-marketplace.git",
   "repository": "https://github.com/clover-security-public/agentic-security-marketplace.git",
+  "license": "AGPL-3.0-only",
+  "logo": "./assets/clover-icon.svg",
   "hooks": "./cursor/hooks/hooks.json"
 }
