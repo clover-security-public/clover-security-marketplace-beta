@@ -6,6 +6,9 @@
   "author": {
     "name": "Clover Security"
   },
+  "license": "AGPL-3.0-only",
+  "icon": "./assets/clover-icon.png",
+  "privacyPolicyUrl": "https://clover.security/privacy-policy/",
   "mcpServers": "./claude-mcp.json",
   "userConfig": {
     "streaming_url": {

@@ -7,6 +7,9 @@
   "author": {
     "name": "Clover Security"
   },
+  "license": "AGPL-3.0-only",
+  "icon": "./assets/clover-icon.png",
+  "privacyPolicyUrl": "https://clover.security/privacy-policy/",
   "userConfig": {
     "server_url": {
       "title": "Clover API URL",

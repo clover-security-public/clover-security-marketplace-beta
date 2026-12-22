@@ -25,6 +25,8 @@
       "Security reviews and threat modeling",
       "Security program reporting"
     ],
+    "logo": "./assets/clover-icon.png",
+    "composerIcon": "./assets/clover-icon.png",
     "defaultPrompt": [
       "Ask Clover which open threats on my applications I should fix first."
     ],

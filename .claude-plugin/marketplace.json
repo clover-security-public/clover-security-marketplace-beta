@@ -142,7 +142,7 @@
             "hooks": [
               {
                 "type": "command",
-                "command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh",
+                "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh\"",
                 "async": true,
                 "timeout": 30
               }
@@ -175,7 +175,7 @@
             "hooks": [
               {
                 "type": "command",
-                "command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh",
+                "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh\"",
                 "async": true,
                 "timeout": 30
               }
