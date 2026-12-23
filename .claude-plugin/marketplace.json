@@ -193,6 +193,18 @@
           "timeout": 800000
         }
       }
+    },
+    {
+      "name": "clover-try-kura",
+      "displayName": "Clover - Try Kura",
+      "source": "./clover-try-kura",
+      "description": "See what Kura adds on your own code: runs a task with and without Kura and opens a before/after report.",
+      "category": "security",
+      "version": "0.1.0",
+      "homepage": "https://github.com/clover-security-public/agentic-security-marketplace#readme",
+      "skills": [
+        "./skills/try-kura"
+      ]
     }
   ]
 }
