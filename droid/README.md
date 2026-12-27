@@ -35,7 +35,7 @@ also loading the root `hooks.json`, which is Devin's.
 
 | Event | Matcher | Subcommand | Does |
 | --- | --- | --- | --- |
-| `SessionStart` | | `droid-setup` | Tells the model to relay the setup command when credentials are missing |
+| `SessionStart` | | `droid-setup` | Shows the user the setup command when credentials are missing, and tells the model |
 | `SessionStart` | | `droid-session-baseline` | Records the branch diff the session starts from, so only its own changes are reviewed |
 | `SessionStart` | | `droid-check-update` | Starts `droid plugin update` for this plugin in the background when the channel has a newer version (at most every 6 hours; `CLOVER_SELF_UPDATE=0` or `CLOVER_DROID_SELF_UPDATE=0` turns it off) |
 | `UserPromptSubmit` | | `droid-log-prompt` | Queues the prompt for a detached sender (`droid-send-prompt`) and returns at once |
@@ -44,6 +44,9 @@ also loading the root `hooks.json`, which is Devin's.
 | `PreToolUse` | `Execute` | `droid-snapshot-working-tree` | Fingerprints the working tree before a command |
 | `PostToolUse` | `^(Create\|Edit\|ApplyPatch\|Execute\|.*create_(pull\|merge)_request)$` | `droid-mark-session-edit` | Records that the session edited code; for a push or a new pull request, starts a detached branch report (`droid-log-git-state`) |
 | `Stop` | | `droid-stop-implementation-review` | Reviews the session's code changes; when requirements are unmet, keeps Droid working on them (at most 3 times in a row per turn) |
+
+Every hook returns `suppressOutput`, so Droid's terminal does not list its command
+and raw JSON. A rejected plan still shows its reason.
 
 `scripts/run-hook.sh` deploys the bundled binary into the data directory after
 verifying it against `bin/checksums.sha256`, then runs it. It ends in exit 0 on
