@@ -159,6 +159,9 @@ session_start_hooks='[paths(objects) as $p
   | map({command: (.command // .bash), timeout: (.timeout // .timeoutSec), async: (.async // false)})'
 hook_configs=$(find . -path ./tests -prune -o -type f \( -name '*hooks*.json' -o -path './kiro/hooks/*.json' \) -print | sort)
 for config in $hook_configs "$MANIFEST"; do
+  # The one config with no hooks at all: it only keeps Droid off the root
+  # hooks.json (tests/droid-support.sh holds it empty).
+  [ "$config" = ./hooks/hooks.json ] && continue
   case "$config" in
     ./hooks.json | ./devin/*) devin=true ;;
     *) devin=false ;;

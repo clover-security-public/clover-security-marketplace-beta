@@ -15,7 +15,7 @@ fi
 # native C:\... path, so hashing a file argument fails every checksum on
 # Windows. Installers must hash from stdin.
 if grep -nE '(sha256sum|shasum -a 256) +"\$' "$ROOT"/claude/scripts/*.sh "$ROOT"/codex/scripts/*.sh \
-    "$ROOT"/devin/scripts/*.sh "$ROOT"/kiro/scripts/*.sh "$ROOT"/cursor/scripts/*.sh "$ROOT"/copilot/scripts/*.sh; then
+    "$ROOT"/devin/scripts/*.sh "$ROOT"/kiro/scripts/*.sh "$ROOT"/cursor/scripts/*.sh "$ROOT"/copilot/scripts/*.sh "$ROOT"/droid/scripts/*.sh; then
   echo "ERROR: hash files from stdin (sha256sum < \"\$file\"): a backslash path breaks the checksum on Windows" >&2
   exit 1
 fi

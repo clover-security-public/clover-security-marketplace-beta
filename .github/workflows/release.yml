@@ -184,6 +184,12 @@ jobs:
               jq --arg v "$v" '(.plugins[] | select(.name == "clover" or .name == "clover-local") | .version) = $v' .plugin/marketplace.json > tmp.json && mv tmp.json .plugin/marketplace.json
               git add .plugin/plugin.json .plugin/marketplace.json
             fi
+            # Droid's pair: it reads these ahead of .claude-plugin/.
+            if [ -f .factory-plugin/plugin.json ]; then
+              jq --arg v "$v" '.version = $v'          .factory-plugin/plugin.json     > tmp.json && mv tmp.json .factory-plugin/plugin.json
+              jq --arg v "$v" '(.plugins[] | select(.name == "clover" or .name == "clover-local") | .version) = $v' .factory-plugin/marketplace.json > tmp.json && mv tmp.json .factory-plugin/marketplace.json
+              git add .factory-plugin/plugin.json .factory-plugin/marketplace.json
+            fi
             # The Kiro power's manifest: the version Kiro shows for the
             # installed power. carry-forward-versions.sh stamps it on every
             # delivery, so it must move with every clover release: one left
