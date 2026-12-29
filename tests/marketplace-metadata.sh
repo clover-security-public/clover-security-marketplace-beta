@@ -209,6 +209,12 @@ for target in "claude/hooks/hooks.json:.hooks" "$MANIFEST:.plugins[] | select(.n
     assert_hook "${target%%:*}" "${target#*:}" "$event" "$sub" 15
     assert_matcher "${target%%:*}" "${target#*:}" "$event" "$sub" "$matcher"
   done
+  # Async, so filing a ticket never waits for its review.
+  ticket_hook=$(jq -c "${target#*:}"' | .PostToolUse // [] | [.[] | .matcher as $matcher | .hooks[] | select(.command | endswith(" review-ticket")) | {matcher: $matcher, async}]' "${target%%:*}")
+  if [ "$ticket_hook" != '[{"matcher":"mcp__.*__(createJiraIssue|jira_create_issue|create_issue)","async":true}]' ]; then
+    echo "ERROR: ${target%%:*}: want one async PostToolUse review-ticket hook on the Jira create-issue tools, got $ticket_hook" >&2
+    FAILED=1
+  fi
 done
 
 # --- devin: implementation review wiring, in both hook files -----------------
