@@ -14,6 +14,7 @@ jobs:
         run: |
           for manifest in .claude-plugin/plugin.json .cursor-plugin/plugin.json \
                           .codex-plugin/plugin.json .plugin/plugin.json .factory-plugin/plugin.json kiro/plugin.json \
+                          copilot-plugin/plugin.json copilot-plugin/.claude-plugin/plugin.json \
                           clover-for-security-teams/.claude-plugin/plugin.json \
                           clover-for-security-teams/.cursor-plugin/plugin.json \
                           clover-for-security-teams/.codex-plugin/plugin.json \
@@ -48,18 +49,21 @@ jobs:
           CODEX_PLUGIN=$(jq -r '.version' .codex-plugin/plugin.json)
           COPILOT_PLUGIN=$(jq -r '.version' .plugin/plugin.json)
           COPILOT_MARKET=$(jq -r '.plugins[0].version' .plugin/marketplace.json)
+          COPILOT_LISTED=$(jq -r '.version' copilot-plugin/plugin.json)
+          COPILOT_LISTED_LAUNCHER=$(jq -r '.version' copilot-plugin/.claude-plugin/plugin.json)
           DROID_PLUGIN=$(jq -r '.version' .factory-plugin/plugin.json)
           DROID_MARKET=$(jq -r '.plugins[0].version' .factory-plugin/marketplace.json)
           KIRO_PLUGIN=$(jq -r '.version' kiro/plugin.json)
-          echo "claude/plugin=$CLAUDE_PLUGIN claude/marketplace=$CLAUDE_MARKET cursor/plugin=$CURSOR_PLUGIN cursor/marketplace=$CURSOR_MARKET codex/plugin=$CODEX_PLUGIN copilot/plugin=$COPILOT_PLUGIN copilot/marketplace=$COPILOT_MARKET droid/plugin=$DROID_PLUGIN droid/marketplace=$DROID_MARKET kiro/plugin=$KIRO_PLUGIN"
+          echo "claude/plugin=$CLAUDE_PLUGIN claude/marketplace=$CLAUDE_MARKET cursor/plugin=$CURSOR_PLUGIN cursor/marketplace=$CURSOR_MARKET codex/plugin=$CODEX_PLUGIN copilot/plugin=$COPILOT_PLUGIN copilot/marketplace=$COPILOT_MARKET copilot-plugin=$COPILOT_LISTED copilot-plugin/launcher=$COPILOT_LISTED_LAUNCHER droid/plugin=$DROID_PLUGIN droid/marketplace=$DROID_MARKET kiro/plugin=$KIRO_PLUGIN"
           if [ "$CLAUDE_PLUGIN" = "$CLAUDE_MARKET" ] && [ "$CLAUDE_PLUGIN" = "$CURSOR_PLUGIN" ] && [ "$CLAUDE_PLUGIN" = "$CURSOR_MARKET" ] && [ "$CLAUDE_PLUGIN" = "$CODEX_PLUGIN" ] \
              && [ "$CLAUDE_PLUGIN" = "$COPILOT_PLUGIN" ] && [ "$CLAUDE_PLUGIN" = "$COPILOT_MARKET" ] \
+             && [ "$CLAUDE_PLUGIN" = "$COPILOT_LISTED" ] && [ "$CLAUDE_PLUGIN" = "$COPILOT_LISTED_LAUNCHER" ] \
              && [ "$CLAUDE_PLUGIN" = "$DROID_PLUGIN" ] && [ "$CLAUDE_PLUGIN" = "$DROID_MARKET" ] && [ "$CLAUDE_PLUGIN" = "$KIRO_PLUGIN" ]; then
             echo "Versions in sync: $CLAUDE_PLUGIN"
           else
             # .devin-plugin/plugin.json is deliberately absent: its version is
             # display-only and unstamped (see devin/README.md).
-            echo "ERROR: plugin/marketplace versions are out of sync — all eight manifests must match" >&2
+            echo "ERROR: plugin/marketplace versions are out of sync — every manifest must match" >&2
             exit 1
           fi
 
