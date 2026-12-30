@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "clover",
-  "version": "0.1.121-beta.7",
+  "version": "0.1.121-beta.8",
   "description": "Kura equips coding agents with precise security context so they can securely plan, implement, and test every change",
   "author": {
     "name": "Clover Security",
