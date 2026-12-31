@@ -191,6 +191,12 @@ jobs:
               jq --arg v "$v" '.version = $v'          copilot-plugin/.claude-plugin/plugin.json > tmp.json && mv tmp.json copilot-plugin/.claude-plugin/plugin.json
               git add copilot-plugin/plugin.json copilot-plugin/.claude-plugin/plugin.json
             fi
+            # The plugin Claude's directory points at, which takes a new version by
+            # its number.
+            if [ -f claude-plugin/.claude-plugin/plugin.json ]; then
+              jq --arg v "$v" '.version = $v'          claude-plugin/.claude-plugin/plugin.json > tmp.json && mv tmp.json claude-plugin/.claude-plugin/plugin.json
+              git add claude-plugin/.claude-plugin/plugin.json
+            fi
             # Droid's pair: it reads these ahead of .claude-plugin/.
             if [ -f .factory-plugin/plugin.json ]; then
               jq --arg v "$v" '.version = $v'          .factory-plugin/plugin.json     > tmp.json && mv tmp.json .factory-plugin/plugin.json
