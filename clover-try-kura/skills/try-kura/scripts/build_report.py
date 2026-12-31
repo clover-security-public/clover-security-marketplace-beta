@@ -1038,6 +1038,38 @@ def _code_evidence(items):
 
 
 CODE_OUTCOMES = ("fixed", "already_safe", "not_fixed")
+CHECK_SIDES = ("without", "with", "both")
+
+
+def _check_evidence(items):
+    """A check's evidence as [{"file", "line", "side"}]: side is the run whose code the line is in ("without", "with",
+    or "both" when the same line shows it in both). Without a side the line is dropped: it may be the wrong run's."""
+    found = []
+    for item, point in zip([i for i in (items if isinstance(items, list) else []) if isinstance(i, dict) and _str_or_none(i.get("file"))],
+                           _code_evidence(items)):
+        side = item.get("side") if item.get("side") in CHECK_SIDES else None
+        found.append(dict(point, side=side, line=point["line"] if side else None))
+    return found
+
+
+def _risk_title(title):
+    """A risk title as the page shows it: no full stop at its end."""
+    title = _str_or_none(title)
+    return title.rstrip(" .") or None if title else None
+
+
+def _risk_check(entry):
+    """A risk's check, as outcomes.json's "check" gives it: {"holds": True | False, "reason": one plain sentence,
+    "evidence": [{"file", "line"}], "levelTooHigh": one plain sentence or None}. holds is None (not checked) when the
+    agent gave no check, or one without a yes or no and a reason. Holds means the attack is possible in this app if
+    nothing handles it, whether or not a run fixed it."""
+    check = entry.get("check") if isinstance(entry, dict) else None
+    check = check if isinstance(check, dict) else {}
+    reason = _plain_text(check.get("reason"))
+    holds = check.get("holds") if isinstance(check.get("holds"), bool) and reason else None
+    return {"holds": holds, "reason": reason if holds is not None else None,
+            "evidence": _check_evidence(check.get("evidence")) if holds is not None else [],
+            "levelTooHigh": _plain_text(check.get("levelTooHigh")) if holds is not None else None}
 
 
 def _load_code_outcomes(run_dir):
@@ -1045,7 +1077,8 @@ def _load_code_outcomes(run_dir):
 
     [{"threat": the threat's title as Clover gave it, "title": plain words, "plain": one plain sentence,
       "outcome": "fixed" | "already_safe" | "not_fixed", "safeBecause": one plain sentence (already_safe),
-      "withoutHandled": whether the run without Kura also guarded against it}]
+      "withoutHandled": whether the run without Kura also guarded against it,
+      "withoutPlain" / "withPlain": optional, what that run's code does, in a few words (the table's side lines)}]
     """
     try:
         with open(os.path.join(run_dir, OUTCOMES_FILE), encoding="utf-8") as outcomes_file:
@@ -1076,42 +1109,112 @@ def _short_threat_title(title):
     return short[:1].upper() + short[1:]
 
 
+def _same_title(first, second):
+    return " ".join(first.split()).casefold() == " ".join(second.split()).casefold()
+
+
 def plan_risks(plans, items, entries):
     """The threats the Kura run's plan review found, each with the requirements it raised, highest risk first.
 
-    A requirement belongs to a threat when its id is in the threat's requirement_ids. A threat found again in a
-    later revision of the plan is one risk. Returns {"planRisks": [...], "otherItems": [names of the Kura run's
-    requirements under no threat]}. title and plain come from outcomes.json; else the threat's own title, shortened.
+    A requirement belongs to a threat when its id is in the threat's requirement_ids. One risk is counted once: the
+    same threat raised again on a later version of the plan is one risk, found by its title, by a requirement id the
+    two share, or by the agent's "sameAs" in outcomes.json (it read both and calls them one; ids change when Clover
+    rewords a threat, so a shared id alone misses most repeats). Two threats of one plan version are never merged:
+    the plan review lists each risk once per version. A merged risk keeps the highest level and every requirement id.
+    Returns {"planRisks": [...], "otherItems": [names of the Kura run's requirements under no threat],
+    "untitledThreats": threats left out for want of a title}. title, plain and the check come from outcomes.json;
+    else the threat's own title, shortened.
     """
-    risks = {}
-    for plan in plans if isinstance(plans, list) else []:
+    risks, untitled = [], 0
+    for version, plan in enumerate(plans if isinstance(plans, list) else []):
         threats = plan.get("threats") if isinstance(plan, dict) else None
         for threat in threats if isinstance(threats, list) else []:
-            if not isinstance(threat, dict) or not _str_or_none(threat.get("title")):
+            if not isinstance(threat, dict) or not (_str_or_none(threat.get("title")) or "").strip():
+                # Not shown, so the page never presents the threats it shows as all of them.
+                untitled += isinstance(threat, dict)
                 continue
             title = " ".join(threat["title"].split())
-            risk = risks.setdefault(title.casefold(), {"threat": title, "ids": [], "level": None, "severity": None,
-                                                       "order": len(risks)})
-            ids = threat.get("requirement_ids") if isinstance(threat.get("requirement_ids"), list) else []
-            risk["ids"] += [i for i in ids if isinstance(i, str) and i not in risk["ids"]]
+            ids = [i for i in (threat.get("requirement_ids") if isinstance(threat.get("requirement_ids"), list) else [])
+                   if isinstance(i, str)]
             level = _str_or_none(threat.get("threat_level"))
             rank = PRIORITY_RANK.get((level or "").lower()) or (threat.get("severity") if isinstance(threat.get("severity"), int)
                                                                 and not isinstance(threat.get("severity"), bool) else None)
-            if rank and (risk["severity"] is None or rank > risk["severity"]):
-                risk["severity"] = rank
+            risks.append({"threats": [title], "ids": list(dict.fromkeys(ids)), "severity": rank, "versions": {version}, "idsIn": {version: set(ids)},
+                          "order": len(risks)})
+
+    def merge(into, other):
+        into["threats"] += [t for t in other["threats"] if not any(_same_title(t, u) for u in into["threats"])]
+        into["ids"] += [i for i in other["ids"] if i not in into["ids"]]
+        into["versions"] |= other["versions"]
+        for version, ids in other["idsIn"].items():
+            into["idsIn"].setdefault(version, set()).update(ids)
+        if other["severity"] and (into["severity"] is None or other["severity"] > into["severity"]):
+            into["severity"] = other["severity"]
+        into["order"] = min(into["order"], other["order"])
+        risks.remove(other)
+
+    def find(title):
+        return next((r for r in risks if any(_same_title(title, t) for t in r["threats"])), None)
+
+    def mergeable(first, second):
+        return first is not second and not first["versions"] & second["versions"]
+
+    def same_title(first, second):
+        return any(_same_title(t, u) for t in first["threats"] for u in second["threats"])
+
+    def same_id(first, second):
+        # A requirement id both name, unless another risk of the same version names it too: then it tells nothing.
+        shared = set(first["ids"]) & set(second["ids"])
+        def named(version, i):
+            return any(i in r["idsIn"].get(version, ()) for r in risks if r is not first and r is not second)
+        # Ambiguous only where the pair itself names the id: on those versions, another risk names it too.
+        return any(not any(named(v, i) for p in (first, second) for v, ids in p["idsIn"].items() if i in ids)
+                   for i in shared)
+
+    def merge_all(alike):
+        changed = True
+        while changed:
+            changed = False
+            for first in list(risks):
+                for second in list(risks):
+                    if first in risks and second in risks and first["order"] < second["order"] and mergeable(first, second) \
+                            and alike(first, second):
+                        merge(first, second)
+                        changed = True
+
+    # The same title on another version of the plan first; then the agent's "sameAs" (this threat is the same risk as
+    # that one, raised on another version); last, a requirement id no other risk of those versions names.
+    merge_all(same_title)
+    for entry in entries:
+        same = _str_or_none(entry.get("sameAs"))
+        here, there = find(entry["threat"]), find(same) if same else None
+        if here and there and mergeable(there, here):
+            merge(there, here)
+    merge_all(same_id)
+
     found, shown = [], set()
-    for risk in sorted(risks.values(), key=lambda r: (-(r["severity"] or 0), r["order"])):
-        entry = next((e for e in entries if " ".join(e["threat"].split()).casefold() == risk["threat"].casefold()), {})
-        names = [item["name"] for item in items if item["raisedWith"] and set(item["ids"]) & set(risk["ids"])]
+    for risk in sorted(risks, key=lambda r: (-(r["severity"] or 0), r["order"])):
+        # Its words: the first threat of the risk the agent wrote a title for (the one it kept, not the "sameAs").
+        candidates = [e for t in risk["threats"] for e in entries if _same_title(e["threat"], t)]
+        kept = [e for e in candidates if not _str_or_none(e.get("sameAs"))]
+        entry = next((e for e in kept if _str_or_none(e.get("title"))),
+                     kept[0] if kept else next((e for e in candidates if _str_or_none(e.get("title"))), {}))
+        matched = [item for item in items if item["raisedWith"] and set(item["ids"]) & set(risk["ids"])]
+        names = [item["name"] for item in matched]
         shown.update(names)
-        title, plain = _str_or_none(entry.get("title")), _plain_text(entry.get("plain")) or None
-        found.append({"threat": risk["threat"], "title": title or _short_threat_title(risk["threat"]), "plain": plain,
+        title, plain = _risk_title(entry.get("title")), _plain_text(entry.get("plain")) or None
+        check = _risk_check(entry)
+        found.append({"threat": risk["threats"][0], "sameAs": risk["threats"][1:],
+                      "title": title or _short_threat_title(risk["threats"][0]), "plain": plain,
                       "risk": RISK_LABELS.get(risk["severity"]), "severity": risk["severity"], "items": names,
+                      "check": check,
                       # It named requirements: none matched means the links are missing (an older fetch), not none.
                       "linked": bool(risk["ids"]),
-                      "judged": bool(title and plain)})
+                      # Every requirement it named was fetched: only then can the page call it fixed.
+                      "allLinked": set(risk["ids"]) <= {i for item in matched for i in item["ids"]},
+                      "judged": bool(title and plain and check["holds"] is not None)})
     other = [item["name"] for item in items if item["raisedWith"] and item["name"] not in shown]
-    return {"planRisks": found, "otherItems": other}
+    return {"planRisks": found, "otherItems": other, "untitledThreats": untitled}
 
 
 def code_caught(threats, entries):
@@ -1142,13 +1245,19 @@ def code_caught(threats, entries):
             if key not in seen:
                 seen.add(key)
                 evidence.append(item)
-        caught.append({"threat": threat["title"], "title": _str_or_none(entry.get("title")),
+        caught.append({"threat": threat["title"], "title": _risk_title(entry.get("title")),
                        "plain": _plain_text(entry.get("plain")) or None,
                        "risk": RISK_LABELS.get(threat["severity"]), "severity": threat["severity"], "outcome": outcome,
                        "safeBecause": (_plain_text(entry.get("safeBecause")) or None) if outcome == "already_safe" else None,
-                       "withoutHandled": entry.get("withoutHandled") is True, "evidence": evidence,
+                       "withoutHandled": entry.get("withoutHandled") is True,
+                       "check": _risk_check(entry),
+                       "withoutPlain": _plain_text(entry.get("withoutPlain")) or None,
+                       "withPlain": _plain_text(entry.get("withPlain")) or None,
+                       # Whether the agent judged the run without Kura at all: only then may the page say it did not
+                       # guard against it.
+                       "withoutJudged": isinstance(entry.get("withoutHandled"), bool), "evidence": evidence,
                        "judged": bool(_str_or_none(entry.get("title")) and _str_or_none(entry.get("plain")) and
-                                      entry.get("outcome") in CODE_OUTCOMES and isinstance(entry.get("withoutHandled"), bool)
+                                      _risk_check(entry)["holds"] is not None and entry.get("outcome") in CODE_OUTCOMES and isinstance(entry.get("withoutHandled"), bool)
                                       and (entry["outcome"] != "already_safe" or _str_or_none(entry.get("safeBecause")))),
                        "_order": order})
     caught.sort(key=lambda item: (-(item["severity"] or 0), item["_order"]))
@@ -1861,21 +1970,23 @@ def plan_verdict(kura_loaded, review, plan_items, seeded):
         if plan["verdicts"]:
             text = "Kura could not review every version of the plan: %s." % _failed_open_cause(plan["failOpen"])
             if plan.get("denied"):
-                text += " Its other reviews denied it %d× (up to %s)." % (
-                    plan["denied"], _plural(plan["mustMax"], "Must requirement", "Must requirements"))
+                text += " Its other reviews denied it %d× (asking for up to %s)." % (
+                    plan["denied"], _plural(plan["mustMax"], "required change", "required changes"))
         return verdict("failed_open", text)
     if plan["verdicts"]:
         text = "Kura reviewed the plan%s: " % (" (seeded from the baseline)" if seeded else "")
         if plan.get("denied"):
-            text += "denied it %d× (up to %s)" % (plan["denied"], _plural(plan["mustMax"], "Must requirement",
-                                                                           "Must requirements"))
+            text += "denied it %d× (asking for up to %s)" % (plan["denied"], _plural(plan["mustMax"], "required change",
+                                                                                         "required changes"))
             if plan.get("lastApproved"):
                 status, text = "approved_after_denial", text + ", then approved the revision."
             else:
                 status, text = "denied", text + ", and approved no version of it."
         else:
             must = plan.get("lastMust") if plan.get("lastMust") is not None else plan["mustMax"]
-            status, text = "approved", text + "approved, %s." % _plural(must, "Must requirement", "Must requirements")
+            # Plain words: "Must" is Clover's own term for a required change.
+            status, text = "approved", text + ("approved it, with no required changes." if not must else
+                                               "approved it, with %s." % _plural(must, "required change", "required changes"))
         return verdict(status, text)
     if plan["notReviewed"]:
         return verdict("not_reviewed", NOT_REVIEWED_PLAN)
@@ -2046,17 +2157,19 @@ def build_data(run_dir):
         "kuraFailedOpen": kura_log.failed_reviews(runs["with"]["kuraReview"]) if runs["with"].get("kuraReview") else [],
         "runs": runs,
     }
-    # The risks step 01 names: the Kura run's own plan threats once each has plain words (so it matches
-    # "1 · Plan review"), else outcomes.json's risks.
+    # The risks step 01 names: the Kura run's own plan threats once each has plain words (so it matches the
+    # page's threat blocks), else outcomes.json's risks. The page no longer shows these steps; the data keeps them.
     plan_risk_list = (data["kuraConsidered"] or {}).get("planRisks") or []
     step_risks = [r["title"] if r["title"][1:2].isupper() else r["title"][:1].lower() + r["title"][1:]
                   for r in plan_risk_list] if plan_risk_list and all(r["judged"] for r in plan_risk_list) else _load_risks(run_dir)
     data["timeline"] = timeline(runs["with"], data["kuraConsidered"], step_risks)
-    # Where each of Kura's reviews of the Kura run got to, for "What Kura changed"'s empty lines.
+    # Where each of Kura's reviews of the Kura run got to, for the page's lines when a review added nothing.
     review = runs["with"].get("kuraReview") or {}
     plan, impl = review.get("plan") or {}, review.get("impl") or {}
     data["planReviewState"] = {True: "approved", False: "not_approved"}.get(plan.get("lastApproved"), "none")
-    data["codeReviewState"] = "done" if impl.get("completed") else "unfinished" if impl.get("accepted") else "none"
+    # A completion with no accepted task is the "enforcement off" reply, not a review (as _code_review_summary).
+    data["codeReviewState"] = "done" if impl.get("completed") and impl.get("accepted", 1) \
+        else "unfinished" if impl.get("accepted") else "none"
     return data
 
 
@@ -2089,16 +2202,32 @@ USAGE = ("usage: build_report.py <run-dir> [--considered-without FILE] [--consid
          "       build_report.py check-outcomes <run-dir>")
 
 
+def pending_outcome_names(data):
+    """The items that still wait for the agent's outcomes.json, one line each, named as outcomes.json names them: each
+    needs a plain title and line, and a Required or High/Critical one also both sides judged."""
+    considered = data.get("kuraConsidered") or {}
+    names = []
+    for item in considered.get("items") or []:
+        unjudged = item["needsJudgment"] and None in (item["outcomes"].get("without"), item["outcomes"].get("with"))
+        if not item.get("title") or not item.get("plain") or unjudged:
+            what = ["title and plain"] if not item.get("title") or not item.get("plain") else []
+            names.append("requirements: %s (%s)" % (item["name"], ", ".join(what + (["without and with"] if unjudged else []))))
+    def missing(risk, words):
+        # What the risk still needs: its words, and the check of whether it holds up in this app.
+        parts = [words] if words else []
+        parts += ["check"] if (risk.get("check") or {}).get("holds") is None else []
+        return " (%s)" % ", ".join(parts) if parts else ""
+    names += ["codeReview: %s%s" % (item.get("threat") or item.get("title"),
+                                    missing(item, None if item.get("title") and item.get("plain") else "title, plain and outcome"))
+              for item in considered.get("codeCaught") or [] if not item["judged"]]
+    names += ["planRisks: %s%s" % (risk.get("threat"), missing(risk, None if risk.get("plain") else "title and plain"))
+              for risk in considered.get("planRisks") or [] if not risk["judged"]]
+    return names
+
+
 def pending_outcomes(data):
-    """How many items still wait for the agent's outcomes.json: each needs a plain title and line, and a Required or
-    High/Critical one also both sides judged."""
-    items = (data.get("kuraConsidered") or {}).get("items") or []
-    caught = (data.get("kuraConsidered") or {}).get("codeCaught") or []
-    return sum(1 for item in items
-               if not item.get("title") or not item.get("plain") or
-               (item["needsJudgment"] and None in (item["outcomes"].get("without"), item["outcomes"].get("with")))) + \
-        sum(1 for item in caught if not item["judged"]) + \
-        sum(1 for risk in (data.get("kuraConsidered") or {}).get("planRisks") or [] if not risk["judged"])
+    """How many items still wait for the agent's outcomes.json (pending_outcome_names)."""
+    return len(pending_outcome_names(data))
 
 
 # Words a reader who knows no security terms would not follow (references/writing-outcomes.md).
@@ -2108,11 +2237,28 @@ JARGON = re.compile(r"\b(sanitiz\w*|sanitis\w*|csp|enforc\w*|mitigat\w*|tenant\w
 # A class or function name: CamelCase, snake_case, a call or a dotted name.
 CODE_NAME = re.compile(r"\b(?:[a-z]+[A-Z]\w*|[A-Z][a-z]+[A-Z]\w*|\w+_\w+|\w+\(\)|\w+\.\w+\(?)")
 MAX_WORDS = 15
+# The table shows a risk's title and each side's line: a risk is one short sentence, a side's line a few words.
+MAX_TITLE_WORDS = 15
+MAX_SIDE_WORDS = 10
+
+
+def _check_texts(name, entry):
+    """A risk check's words, to be read as plainly as the rest."""
+    check = entry.get("check") if isinstance(entry.get("check"), dict) else {}
+    return [(name + ".check." + key, check.get(key)) for key in ("reason", "levelTooHigh")]
+
+
+def _check_sides(name, entry):
+    """Each evidence point of a risk check says whose code its line is in, so the page never shows the wrong run's line."""
+    check = entry.get("check") if isinstance(entry.get("check"), dict) else {}
+    points = check.get("evidence") if isinstance(check.get("evidence"), list) else []
+    return ["%s.check.evidence[%d].side: must be without, with or both" % (name, n)
+            for n, point in enumerate(points) if isinstance(point, dict) and point.get("side") not in CHECK_SIDES]
 
 
 def check_outcomes(run_dir):
     """Problems with outcomes.json's wording, one line each: jargon or code names, and
-    sentences over MAX_WORDS words. [] when it reads well (or there is no outcomes.json to check)."""
+    sentences over MAX_WORDS words, risk titles over MAX_TITLE_WORDS and side lines over MAX_SIDE_WORDS. [] when it reads well (or there is no outcomes.json to check)."""
     try:
         with open(os.path.join(run_dir, OUTCOMES_FILE), encoding="utf-8") as outcomes_file:
             found = json.load(outcomes_file)
@@ -2122,13 +2268,17 @@ def check_outcomes(run_dir):
         return ["outcomes.json is not valid JSON"]
     if not isinstance(found, dict):
         return ["outcomes.json is not an object"]
-    texts = []
+    texts, limits = [], {}
     # An older file's "verdict" is ignored: the report no longer shows it.
     problems = []
     texts += [("risks", risk) for risk in (found.get("risks") if isinstance(found.get("risks"), list) else [])]
     for entry in found.get("planRisks") if isinstance(found.get("planRisks"), list) else []:
         if isinstance(entry, dict):
-            texts += [("planRisks." + str(entry.get("threat") or "?") + "." + key, entry.get(key)) for key in ("title", "plain")]
+            name = "planRisks." + str(entry.get("threat") or "?")
+            texts += [(name + "." + key, entry.get(key)) for key in ("title", "plain")]
+            texts += _check_texts(name, entry)
+            problems += _check_sides(name, entry)
+            limits[name + ".title"] = MAX_TITLE_WORDS
     for entry in found.get("requirements") if isinstance(found.get("requirements"), list) else []:
         if not isinstance(entry, dict):
             continue
@@ -2137,6 +2287,7 @@ def check_outcomes(run_dir):
         for side in ("without", "with"):
             value = entry.get(side) if isinstance(entry.get(side), dict) else {}
             texts.append((name + "." + side + ".plain", value.get("plain")))
+            limits[name + "." + side + ".plain"] = MAX_SIDE_WORDS
             for point in value.get("evidence") if isinstance(value.get("evidence"), list) else []:
                 texts.append((name + "." + side + ".evidence",
                               point.get("plain") if isinstance(point, dict) else point))
@@ -2146,12 +2297,21 @@ def check_outcomes(run_dir):
         name = "codeReview." + str(entry.get("threat") or "?")
         if entry.get("outcome") not in CODE_OUTCOMES:
             problems.append("%s.outcome: must be fixed, already_safe or not_fixed" % name)
-        texts += [(name + "." + key, entry.get(key)) for key in ("title", "plain", "safeBecause")]
+        texts += [(name + "." + key, entry.get(key)) for key in ("title", "plain", "safeBecause", "withoutPlain", "withPlain")]
+        texts += _check_texts(name, entry)
+        problems += _check_sides(name, entry)
+        limits.update({name + ".title": MAX_TITLE_WORDS, name + ".withoutPlain": MAX_SIDE_WORDS,
+                       name + ".withPlain": MAX_SIDE_WORDS})
     for where, text in texts:
         if not isinstance(text, str) or not text.strip():
             continue
         for word in sorted({m.group(0) for m in JARGON.finditer(text)} | {m.group(0) for m in CODE_NAME.finditer(text)}):
             problems.append("%s: plain words instead of \"%s\": %s" % (where, word, text))
+        # The table's short lines: counted whole, so two short sentences cannot pass as one.
+        limit = limits.get(where)
+        if limit and len(text.split()) > limit:
+            problems.append("%s: %d words, at most %d here: %s" % (where, len(text.split()), limit, text.strip()))
+            continue
         for sentence in re.split(r"(?<=[.!?;])\s+", text.strip()):
             words = len(sentence.split())
             if words > MAX_WORDS:
@@ -2193,9 +2353,12 @@ def main(argv):
         report_file.write(html)
     print(report_path)
     # run-pair.sh finish holds the report back while rows wait for the agent's outcomes.json.
-    pending = pending_outcomes(data)
+    pending = pending_outcome_names(data)
     if pending:
-        print("outcomes pending: %d" % pending)
+        print("outcomes pending: %d" % len(pending))
+        # Named, so the agent can fill them all in one go.
+        for name in pending:
+            print("outcome missing: " + name)
     # The agent's wording, once it wrote outcomes.json: run-pair.sh holds the report until it reads plainly.
     problems = check_outcomes(run_dir)
     for problem in problems:

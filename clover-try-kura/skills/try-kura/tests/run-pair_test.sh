@@ -996,7 +996,27 @@ runner run --run-dir "$WINNER" --which without --no-tests
 assert_equal "baseline exit code" 0 "$CODE"
 assert_contains "baseline prompt says no tests" "$(prompt_of without)" "$NO_TESTS_LINE"
 
-new_case "open-report also opens a report that still has outcomes pending (the agent could not judge them)"
+new_case "open-report holds a report with outcomes pending, names them and sends no result event"
+cat > "$CASE_DIR/report-pending.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "<html>stub</html>" > "$1/report.html"
+echo "outcomes pending: 1"
+echo "outcome missing: codeReview: Webhook calls reach private hosts"
+# Long enough to fill a pipe: the hold must still see the pending line.
+for i in $(seq 3000); do echo "outcome missing: requirements: Made-up item $i (title and plain)"; done
+STUB
+chmod +x "$CASE_DIR/report-pending.sh"
+NO_OPEN=0 NO_RESULT_EVENT=0 REPORT_CMD="$CASE_DIR/report-pending.sh" run_pair --task-file "$CASE_DIR/task.txt" --title t --source text
+assert_contains "finish names the missing item" "$OUT" "outcome missing: codeReview: Webhook calls reach private hosts"
+NO_OPEN=0 NO_RESULT_EVENT=0 REPORT_CMD="$CASE_DIR/report-pending.sh" runner open-report --run-dir "$RUN_DIR"
+assert_equal "open-report exit code" 0 "$CODE"
+assert_contains "held" "$OUT" "report opened: no"
+assert_contains "open-report names the missing item" "$OUT" "outcome missing: codeReview: Webhook calls reach private hosts"
+sleep 1
+[ -f "$CASE_DIR/open-calls" ] && fail "open-report opened a report with outcomes pending"
+[ -e "$RUN_DIR/.runner/result-event" ] && fail "a result event was sent for a report that did not open"
+
+new_case "open-report --skip-check opens a report with outcomes pending (the agent could not judge them)"
 cat > "$CASE_DIR/report-pending.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "<html>stub</html>" > "$1/report.html"
@@ -1004,10 +1024,30 @@ echo "outcomes pending: 1"
 STUB
 chmod +x "$CASE_DIR/report-pending.sh"
 NO_OPEN=0 REPORT_CMD="$CASE_DIR/report-pending.sh" run_pair --task-file "$CASE_DIR/task.txt" --title t --source text
-NO_OPEN=0 REPORT_CMD="$CASE_DIR/report-pending.sh" runner open-report --run-dir "$RUN_DIR"
+NO_OPEN=0 REPORT_CMD="$CASE_DIR/report-pending.sh" runner open-report --run-dir "$RUN_DIR" --skip-check
 assert_equal "open-report exit code" 0 "$CODE"
+assert_contains "says it opened" "$OUT" "report opened: yes"
 wait_for_file "$CASE_DIR/open-calls"
 assert_equal "opened" "$RUN_DIR/report.html" "$(cat "$CASE_DIR/open-calls")"
+
+new_case "a complete report: open-report opens it once and starts one result event"
+cat > "$CASE_DIR/report-pending.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "<html>stub</html>" > "$1/report.html"
+[ -f "$1/outcomes.json" ] || echo "outcomes pending: 1"
+STUB
+chmod +x "$CASE_DIR/report-pending.sh"
+NO_OPEN=0 NO_RESULT_EVENT=0 REPORT_CMD="$CASE_DIR/report-pending.sh" run_pair --task-file "$CASE_DIR/task.txt" --title t --source text
+sleep 1
+[ -e "$RUN_DIR/.runner/result-event" ] && fail "finish sent a result event for a held report"
+echo '{"requirements": []}' > "$RUN_DIR/outcomes.json"
+NO_OPEN=0 NO_RESULT_EVENT=0 REPORT_CMD="$CASE_DIR/report-pending.sh" runner open-report --run-dir "$RUN_DIR"
+assert_contains "says it opened" "$OUT" "report opened: yes"
+wait_for_file "$CASE_DIR/open-calls"
+assert_equal "opened once" 1 "$(grep -c . "$CASE_DIR/open-calls")"
+for _ in $(seq 1 100); do [ -s "$RUN_DIR/result-event.log" ] && break; sleep 0.1; done
+[ -e "$RUN_DIR/.runner/result-event" ] || fail "no result event once the report opened"
+assert_equal "one result event" 1 "$(grep -c . "$RUN_DIR/result-event.log")"
 
 new_case "open-report refuses before finish, and does not use up the one opening"
 runner prepare --task-file "$CASE_DIR/task.txt" --title t --source text

@@ -755,11 +755,11 @@ class PlanSectionTest(unittest.TestCase):
 
         self.assertIsNone(run["planDiff"])
         self.assertEqual(run["planVerdict"]["text"],
-                         "Kura reviewed the plan (seeded from the baseline): approved, 0 Must requirements.")
+                         "Kura reviewed the plan (seeded from the baseline): approved it, with no required changes.")
         self.assertEqual(run["planVerdict"]["status"], "approved")
         if shutil.which("node"):
             text = self.page_text(html)
-            self.assertIn("Kura reviewed the plan (seeded from the baseline): approved, 0 Must requirements.", text)
+            self.assertIn("Kura reviewed the plan (seeded from the baseline): approved it, with no required changes.", text)
             self.assertNotIn("What Kura changed", text)
             self.assertIn("unchanged", text)
 
@@ -774,7 +774,7 @@ class PlanSectionTest(unittest.TestCase):
         self.assertIn(["add", "3. Hash reset tokens."], run["planDiff"])
         self.assertEqual(run["planVerdict"]["status"], "approved_after_denial")
         self.assertEqual(run["planVerdict"]["text"],
-                         "Kura reviewed the plan: denied it 1× (up to 1 Must requirement), then approved the revision.")
+                         "Kura reviewed the plan: denied it 1× (asking for up to 1 required change), then approved the revision.")
         self.assertEqual(run["planVerdict"]["requirements"], ["Hash reset tokens."])
         if shutil.which("node"):
             text = self.page_text(html)
@@ -822,14 +822,14 @@ class PlanSectionTest(unittest.TestCase):
         self.assertIsNone(run["planDiff"])
         self.assertIsNone(run["reviewedPlan"])
         self.assertEqual(run["planRevisions"], 1)
-        self.assertEqual(run["planVerdict"]["text"], "Kura reviewed the plan: approved, 0 Must requirements.")
+        self.assertEqual(run["planVerdict"]["text"], "Kura reviewed the plan: approved it, with no required changes.")
 
     def test_a_denial_only_in_kuras_log_is_said(self):
         data, _ = self.build(with_events=[self.write("w1", self.V1), tool_result("w1", "ok")],
                              with_log=self.verdict(False, 2))
 
         self.assertEqual(data["runs"]["with"]["planVerdict"]["text"],
-                         "Kura reviewed the plan: denied it 1× (up to 2 Must requirements), and approved no version of it.")
+                         "Kura reviewed the plan: denied it 1× (asking for up to 2 required changes), and approved no version of it.")
 
     def test_fail_open_and_missing_log_are_said_honestly(self):
         events = [self.write("w1", self.V1), tool_result("w1", "ok")]
@@ -2070,49 +2070,67 @@ function find(node, test) {
   return (test(node) ? [node] : []).concat(...node.children.map(c => find(c, test)));
 }
 const cls = (n, name) => (" " + (n.attrs["class"] || "") + " ").indexOf(" " + name + " ") >= 0;
-const sections = find(root, n => n.tag === "section");
-const titled = t => sections.find(s => find(s, n => n.tag === "h2" && n.textContent === t).length);
-const changed = titled("What Kura changed");
-const did = titled("What Kura did");
-const runsCard = sections.find(s => cls(s, "runs"));
-const metricsOf = card => card ? find(card, n => cls(n, "metric") && !cls(n, "count")).map(m => [find(m, n => n.tag === "dt")[0].textContent].concat(
-    find(m, n => cls(n, "val")).map(v => v.attrs["class"] + "|" + find(v, n => cls(n, "who"))[0].textContent + "|" +
-      find(v, n => cls(n, "num"))[0].textContent), find(m, n => cls(n, "delta")).map(d => "delta|" + d.textContent))) : null;
-const runDetails = find(root, n => n.tag === "details" && cls(n, "fold") && f0(n) === "Run details")[0];
+const text = n => n ? n.textContent : null;
+const first = (n, test) => find(n, test)[0] || null;
+const runDetails = first(root, n => n.tag === "details" && n.attrs.id === "run-details");
+const inDetails = n => !!runDetails && n !== runDetails && find(runDetails, m => m === n).length > 0;
+const top = root.children.filter(c => c.tag && !inDetails(c));
+const threats = first(root, n => cls(n, "threats"));
+const suggestions = first(root, n => cls(n, "suggestions"));
+const also = first(root, n => cls(n, "also-found"));
+const side = sd => ({cls: sd.attrs["class"], h: text(first(sd, n => n.tag === "h4")), state: text(first(sd, n => cls(n, "state"))),
+  points: find(sd, n => n.tag === "li").map(li => li.textContent),
+  files: find(sd, n => cls(n, "file")).map(f => [f.textContent, f.attrs.title || ""]), text: sd.textContent});
+const watched = first(root, n => n.tag === "details" && n.attrs.id === "watched");
+const block = b => ({
+    title: text(first(b, n => n.tag === "h3")), where: text(first(b, n => cls(n, "where"))),
+    plain: text(b.children.find(c => c.tag && cls(c, "plain")) || null),
+    asks: find(b, n => cls(n, "ask")).map(a => a.textContent),
+    pairs: find(b, n => cls(n, "pair")).map(p => find(p, n => cls(n, "side")).map(side)),
+    notes: b.children.filter(c => c.tag && cls(c, "note")).map(c => c.textContent), text: b.textContent});
 console.log(JSON.stringify({
   text: root.textContent,
-  runDetails: runDetails ? runDetails.textContent : "",
-  runs: metricsOf(runsCard),
-  counts: runsCard ? find(runsCard, n => cls(n, "count")).map(m => [find(m, n => n.tag === "dt")[0].textContent,
-    find(m, n => cls(n, "num"))[0].textContent].concat(find(m, n => cls(n, "delta")).map(d => d.textContent))) : null,
-  runsIndex: sections.indexOf(runsCard),
-  runsFolded: !!runsCard && find(root, n => n.tag === "details" && find(n, m => m === runsCard).length).length > 0,
-  items: changed ? find(changed, n => cls(n, "req-row") && cls(n, "required")).map(it => ({
-    title: find(it, n => cls(n, "req-line"))[0].textContent,
-    sides: find(it, n => cls(n, "side")).map(sd => ({cls: sd.attrs["class"], h: find(sd, n => n.tag === "h4")[0].textContent,
-      points: find(sd, n => n.tag === "li").map(li => li.textContent),
-      files: find(sd, n => cls(n, "file")).map(f => [f.textContent, f.attrs.title || ""]), text: sd.textContent}))})) : null,
-  changedText: changed ? changed.textContent : null,
-  stages: changed ? find(changed, n => cls(n, "stage-head")).map(h => h.textContent) : [],
-  planQuiet: changed ? find(changed, n => cls(n, "plan-stage")).flatMap(st => find(st, n => cls(n, "quiet")).map(q => q.textContent)) : [],
-  riskCards: changed ? find(changed, n => cls(n, "risk-item")).map(it => ({
-    wide: cls(it, "wide"), chips: (find(it, n => cls(n, "code-chips"))[0] || {children: []}).children.map(ch => ch.textContent),
-    title: find(it, n => cls(n, "code-title"))[0].textContent,
-    plain: (find(it, n => n.tag === "p" && !cls(n, "honest"))[0] || {textContent: null}).textContent,
-    rows: find(it, n => cls(n, "req-line")).map(l => l.textContent)})) : [],
-  codeQuiet: changed ? find(changed, n => cls(n, "code-stage")).flatMap(st => find(st, n => cls(n, "quiet")).map(q => q.textContent)) : [],
-  suggestionsId: (find(root, n => n.tag === "details" && n.attrs.id === "suggestions")[0] || {children: [{textContent: ""}]}).children[0].textContent,
-  codeCards: (() => { const c = changed && find(changed, n => cls(n, "code-stage"))[0];
-    return c && find(c, n => cls(n, "code-item")).length ? find(c, n => cls(n, "code-item")).map(it => ({
-      chips: find(it, n => cls(n, "chip")).map(ch => [ch.attrs["class"], ch.textContent]),
-      title: find(it, n => cls(n, "code-title"))[0].textContent, text: it.textContent,
-      files: find(it, n => cls(n, "file")).map(f => f.textContent)})) : null; })(),
-  sectionOrder: sections.map(s => (find(s, n => n.tag === "h2")[0] || {textContent: ""}).textContent),
-  steps: did ? find(did, n => n.tag === "li").map(li => li.textContent) : [],
-  folds: find(root, n => n.tag === "details" && cls(n, "fold")).map(f => f.children[0].textContent),
-  suggested: (() => { const f = find(root, n => n.tag === "details" && cls(n, "fold") && /^Kura also suggested/.test(f0(n)))[0];
-    return f ? find(f, n => n.tag === "li").map(li => li.textContent) : []; })()}));
-function f0(n) { return n.children[0] && n.children[0].textContent || ""; }
+  headline: text(first(root, n => n.tag === "h1")),
+  task: text(first(root, n => cls(n, "task-line"))),
+  runDetails: text(runDetails) || "",
+  // The page's parts in order, by their class, outside Run details.
+  order: top.map(c => (c.attrs["class"] || c.tag).split(" ").pop()),
+  blocks: threats ? find(threats, n => cls(n, "threat")).map(block) : [],
+  // Blocks that compare only suggestions, moved with them.
+  suggestedBlocks: (() => { const s = first(root, n => cls(n, "suggested-blocks")); return s ? find(s, n => cls(n, "threat")).map(block) : []; })(),
+  alsoFound: also ? find(also, n => n.tag === "li").map(li => li.textContent) : [],
+  differences: (() => { const d = first(root, n => cls(n, "differences")); return d ? find(d, n => n.tag === "li").map(li => li.textContent) : []; })(),
+  // Quiet lines on the page; calm ones (in Run details) apart.
+  // Warnings on the page (the trust lines): what did not finish, was not reviewed or approved, or did not load.
+  quiet: (() => { const t = first(root, n => cls(n, "trust")); return t ? t.children.map(c => c.textContent) : []; })(),
+  calm: find(root, n => cls(n, "quiet-notes") && cls(n, "calm")).flatMap(q => q.children.map(c => c.textContent)),
+  invalidFindings: (() => { const f = first(root, n => cls(n, "invalid-findings"));
+    return f ? {inDetails: inDetails(f), note: text(first(f, n => cls(n, "note")))} : null; })(),
+  suggestions: suggestions ? {title: text(first(suggestions, n => n.tag === "h2")), intro: text(first(suggestions, n => n.tag === "p")),
+    inDetails: inDetails(suggestions),
+    items: find(suggestions, n => cls(n, "suggest-list")).flatMap(l => find(l, n => n.tag === "li")).map(li => li.textContent)} : null,
+  watchedTitle: watched ? text(watched.children[0]) : "",
+  watched: watched ? find(watched, n => n.tag === "li").map(li => li.textContent) : [],
+  // The page outside Details: the four numbers, the table and the trust lines.
+  main: top.filter(c => c !== runDetails).map(c => c.textContent).join(" "),
+  tiles: find(root, n => cls(n, "tile")).map(t => ({value: text(first(t, n => cls(n, "num"))),
+    label: text(first(t, n => cls(n, "label"))), sub: text(first(t, n => cls(n, "sub"))), gain: cls(t, "gain")})),
+  rows: (() => { const t = first(root, n => cls(n, "risk-table")); return t ? find(first(t, n => n.tag === "tbody"), n => n.tag === "tr")
+    .map(tr => ({title: text(first(tr.children[0], n => cls(n, "risk-title"))), level: text(first(tr.children[0], n => cls(n, "risk-level"))),
+      prevented: cls(tr, "prevented"),
+      cells: tr.children.slice(1).map(c => ({text: text(first(c, n => cls(n, "state"))) || c.textContent, cls: c.attrs["class"],
+        line: text(first(c, n => cls(n, "side-line"))), colspan: c.attrs.colspan || null}))})) : null; })(),
+  head: (() => { const t = first(root, n => cls(n, "risk-table")); return t ? find(first(t, n => n.tag === "thead"), n => n.tag === "th").map(th => th.textContent) : null; })(),
+  moreRisks: (() => { const m = first(root, n => cls(n, "more-risks")); return m ? {summary: text(first(m, n => n.tag === "summary")),
+    open: m.attrs.open !== undefined, items: find(m, n => n.tag === "li").map(li => li.textContent)} : null; })(),
+  trust: (() => { const t = first(root, n => cls(n, "trust")); return t ? t.children.map(c => c.textContent) : []; })(),
+  // Each suggestion note and where it sits: above the table, under it, or in the fold.
+  suggestionNotes: find(root, n => cls(n, "suggestion-note")).map(n => {
+    const fold = first(root, m => cls(m, "more-risks"));
+    if (fold && find(fold, m => m === n).length) { return ["fold", n.textContent]; }
+    const i = top.indexOf(n), t = top.findIndex(c => cls(c, "risk-table"));
+    return [i < 0 ? "elsewhere" : i < t ? "above" : "under", n.textContent];
+  })}));
 """
 
 
@@ -2132,6 +2150,10 @@ def requirement_row(name, classification="Optional", priority="Medium", status="
 def considered_session(*requirements, implementation=()):
     return {"status": "Found", "implementation": list(implementation),
             "plans": [{"intervention_mode": "AnyTask", "requirements": list(requirements)}]}
+
+
+# A risk check that holds, with its place in the code (made up).
+HOLDS = {"holds": True, "reason": "Nothing in the code stops it.", "evidence": [{"file": "src/app.js", "line": 12, "side": "both"}]}
 
 
 def judged(name, without, with_, title=None, points=None):
@@ -2172,7 +2194,8 @@ class KuraConsideredTest(unittest.TestCase):
         page = render_page(data)
         self.assertIn("Kura\u2019s review details could not be loaded (python3 does not trust Clover's certificate).",
                       page["text"])
-        self.assertEqual([m[0] for m in page["runs"]], ["Result"])
+        self.assertEqual(page["headline"], "Kura\u2019s review details did not load.")
+        self.assertIn("Details", page["text"])
 
         # Fetched rows win over an older failure; a missing or unreadable reason file adds no line.
         fetched = self.build(full=True, extra={"kura-considered.skipped.json": {"reason": "an older failure"}})
@@ -2235,11 +2258,11 @@ class KuraConsideredTest(unittest.TestCase):
         page = render_page(data)
         self.assertIn("The run without Kura did not finish: it hit its time limit. "
                       "Something missing from its code may only be unfinished.", page["text"])
-        shown = {item["title"]: item for item in page["items"]}
-        cut = next(item for title, item in shown.items() if gap in title)
-        self.assertEqual(cut["sides"][0]["h"], "Without Kura \u00b7 did not finish")
-        self.assertNotIn("without.", cut["sides"][0]["text"])
-        for claim in ("Fixed after Kura asked", "not done", "The run without Kura did not do this"):
+        cut = next(block for block in page["blocks"] if gap in block["title"])
+        without = cut["pairs"][0][0]
+        self.assertEqual((without["h"], without["state"]), ("Without Kura", "Did not finish, so this is not known."))
+        self.assertNotIn("without.", without["text"])
+        for claim in ("Fixed after Kura asked", "Not done", "not done", "The run without Kura did not do this"):
             self.assertNotIn(claim, page["text"])
 
     def test_a_cut_off_baseline_without_its_stream_is_still_cut_off(self):
@@ -2319,6 +2342,10 @@ class KuraConsideredTest(unittest.TestCase):
         count, printed = self.pending(("without.json", "with.json"))
         self.assertEqual(count, 4)
         self.assertIn("outcomes pending: 4", printed)
+        # Each one named, so the agent fills them in one go.
+        for name in self.NAMES:
+            self.assertIn("outcome missing: requirements: %s (" % name, printed)
+        self.assertEqual(printed.count("outcome missing: "), 4)
         self.assertEqual(self.pending(("without.json", "with.json", "outcomes.json"))[0], 4)  # no plain text yet
         all_judged = {"verdict": {"without": "Any pass opens any area.", "with": "Passes open only your areas."},
                       "requirements": [judged(name, False, False) for name in self.NAMES]}
@@ -2584,124 +2611,340 @@ class StoryPageTest(unittest.TestCase):
         for gone in ("Your existing tools", "piping curl to a shell", "the hook"):
             self.assertNotIn(gone, page["text"])
 
-    def counts(self, data):
-        return {c[0]: c[1:] for c in render_page(data)["counts"]}
+    def headline(self, data):
+        return render_page(data)["headline"]
 
-    def test_the_counts_come_from_the_kura_runs_review(self):
+    def caught(self, outcome, without_handled=False, judged=True, title="Big uploads", risk="Medium"):
+        return {"threat": title, "title": title, "plain": title + " could hurt.", "risk": risk, "severity": 3,
+                "outcome": outcome, "safeBecause": "A guard keeps it out." if outcome == "already_safe" else None,
+                "withoutHandled": without_handled, "withoutJudged": judged,
+                "evidence": [{"file": "src/upload.js", "line": 40}], "judged": judged}
+
+    def test_the_headline_counts_come_from_the_same_data_as_the_blocks(self):
+        data, page = self.risk_page(self.RISK_OUTCOMES)
+        # Two plan threats; the agent did the one Kura required (Scope keys); the other got only a suggestion.
+        self.assertEqual(page["headline"], "Kura prevented 1 security risk")
+        # Only the required one needed a fix; one is fixed with Kura, so the suggestion-only risk leaves the table for
+        # the fold under it, and the numbers do not change.
+        self.assertEqual(self.numbers(page), ["2", "1/1", "3"])
+        self.assertEqual(self.cells(page), [("Seeing another customer's keys", ["\u2717 Not fixed", "\u2713 Fixed"])])
+        self.assertEqual(page["moreRisks"]["summary"], "1 more risk, suggestion only")
+        self.assertEqual(page["task"], data["task"]["title"])
+        self.assertEqual(data["kuraConsidered"]["untitledThreats"], 0)
+        # A plan threat without a title is not shown: the count is then a lower bound.
+        data["kuraConsidered"]["untitledThreats"] = 1
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura prevented 1 security risk")
+        self.assertEqual(page["tiles"][0]["value"], "2+")
+        data["kuraConsidered"]["untitledThreats"] = 0
+        self.assertEqual([r["allLinked"] for r in data["kuraConsidered"]["planRisks"]], [True, True])
+        # A requirement the threat named was not fetched: it may still be open, so the threat is not called fixed.
+        data["kuraConsidered"]["planRisks"][0]["allLinked"] = False
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found 2 security risks")
+        self.assertEqual(self.numbers(page), ["2", "\u2013 (not known)", "3"])
+        self.assertEqual(self.cells(page)[0], ("Seeing another customer's keys", ["? Not known", "? Not known"]))
+        self.assertEqual(page["blocks"][0]["notes"], ["Some of its requirements did not load."])
+        self.assertEqual([b["title"] for b in page["blocks"]], ["Seeing another customer's keys"])
+        self.assertEqual(len(page["alsoFound"]), 1)
+
+    def numbers(self, page):
+        return [t["value"] + (" (" + t["sub"] + ")" if t["sub"] else "") for t in page["tiles"]]
+
+    def cells(self, page):
+        return [(r["title"], [c["text"].replace("\u00a0", " ") for c in r["cells"]]) for r in page["rows"]]
+
+    def test_the_headline_the_numbers_and_the_table(self):
         data = self.data()
         kc = data["kuraConsidered"]
-        plan, code = len(kc["planRisks"]), len(kc["codeCaught"])
-        raised = [item for item in kc["items"] if item["raisedWith"]]
-        required = len([item for item in raised if item["requiredWith"]])
-        counts = self.counts(data)
-        self.assertEqual(counts["Threats Kura found"],
-                         [str(plan + code), "%d in the plan \u00b7 %d in the code" % (plan, code)])
-        suggestions = counts["Kura\u2019s suggestions"]
-        self.assertEqual(suggestions[0], str(len(raised) - required))
-        self.assertEqual(suggestions[1:], ["+ %d required" % required] if required else [])
+        kc["items"], kc["otherItems"], kc["planRisks"] = [], [], []
+        c = self.caught
+        F, N, S, U = "\u2713 Fixed", "\u2717 Not fixed", "\u2713 Already safe", "? Not known"
+        for caught, line, numbers, rows in (
+                # Prevented: fixed after Kura asked, and the judged run without Kura had the gap.
+                ([c("fixed")], "Kura prevented 1 security risk", ["1", "1/1", "0"], [[N, F]]),
+                ([c("fixed"), c("fixed", title="Logs")], "Kura prevented 2 security risks", ["2", "2/2", "0"],
+                 [[N, F], [N, F]]),
+                # Already safe needed no fix: it is not in the fraction, and never read as a miss.
+                ([c("fixed"), c("already_safe", title="Logs")], "Kura prevented 1 security risk",
+                 ["2", "1/1", "0"], [[N, F], [N, S]]),
+                ([c("fixed"), c("not_fixed", title="Logs")], "Kura prevented 1 security risk",
+                 ["2", "1/2", "0"], [[N, F], [N, N]]),
+                ([c("already_safe")], "Kura found 1 security risk",
+                 ["1", "\u2013 (Kura required no fixes)", "0"], [[N, S]]),
+                ([c("already_safe", True)], "Kura found 1 security risk",
+                 ["1", "\u2013 (Kura required no fixes)", "0"], [[S, S]]),
+                # Fixed in both: fixed, never prevented.
+                ([c("fixed", True), c("fixed", True, title="Logs")], "Kura found 2 security risks",
+                 ["2", "2/2", "0"], [[F, F], [F, F]]),
+                # Not judged without Kura: that side is not known, never a miss.
+                ([c("fixed", judged=False)], "Kura found 1 security risk",
+                 ["1", "1/1", "0"], [[U, F]]),
+                ([c("fixed", True), c("fixed", title="Logs"), c("not_fixed", title="Keys")], "Kura prevented 1 security risk",
+                 ["3", "2/3", "0"], [[N, F], [F, F], [N, N]]),
+                ([c("not_fixed")], "Kura found 1 security risk", ["1", "0/1", "0"], [[N, N]]),
+                ([], "Kura found no security risks.", None, None)):
+            with self.subTest(line=line, rows=rows):
+                kc["planThreats"] = 0
+                data["planReviewState"] = "approved"
+                kc["codeCaught"] = caught
+                page = render_page(data)
+                self.assertEqual(page["headline"], line)
+                if numbers is None:
+                    self.assertEqual(page["rows"], None)
+                    continue
+                self.assertEqual(self.numbers(page), numbers)
+                self.assertEqual([r[1] for r in self.cells(page)], rows)
+                prevented = int(line.split("prevented ")[1].split(" ")[0]) if "prevented" in line else 0
+                # The same check fills the With Kura tile and box green, and marks the row.
+                self.assertEqual(page["tiles"][1]["gain"], prevented > 0)
+                self.assertEqual(sum(r["prevented"] for r in page["rows"]), prevented)
+                self.assertEqual(sum("gain" in b["pairs"][0][1]["cls"] for b in page["blocks"]), prevented)
+                for row in page["rows"]:
+                    without, kura = row["cells"]
+                    # Green only for a prevented fix; red for "Not fixed" in a prevented row or with Kura.
+                    self.assertEqual("good" in kura["cls"], row["prevented"])
+                    self.assertNotIn("good", without["cls"])
+                    self.assertEqual("bad" in without["cls"], row["prevented"])
+                    self.assertEqual("bad" in kura["cls"], kura["text"].replace("\u00a0", " ") == N)
 
-    def test_the_counts_with_a_threat_already_safe(self):
-        # Its review: 2 plan risks, 1 code threat Kura found already safe (still counted as found), 2 suggestions.
+    def test_a_cut_baseline_prevents_nothing(self):
         data = self.data()
         kc = data["kuraConsidered"]
-        kc["planRisks"] = [{"risk": "Medium", "items": []}, {"risk": "Medium", "items": []}]
-        kc["codeCaught"] = [dict(kc["codeCaught"][0], outcome="already_safe")] if kc["codeCaught"] else [
-            {"outcome": "already_safe", "title": "t", "plain": "p", "evidence": [], "risk": "Medium"}]
-        kc["items"] = [dict(item, raisedWith=True, requiredWith=False) for item in kc["items"][:2]]
-        counts = self.counts(data)
-        self.assertEqual(counts["Threats Kura found"], ["3", "2 in the plan \u00b7 1 in the code"])
-        self.assertEqual(counts["Kura\u2019s suggestions"], ["2"])
+        kc["items"], kc["otherItems"], kc["planRisks"], kc["planThreats"] = [], [], [], 0
+        data["planReviewState"] = "approved"
+        kc["codeCaught"] = [self.caught("fixed"), self.caught("fixed", title="Logs")]
+        data["runs"]["without"]["status"] = "timed_out"
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found 2 security risks")
+        # The run without Kura was cut: what is missing from it may only be unfinished.
+        self.assertEqual(self.numbers(page), ["2", "2/2", "0"])
+        self.assertEqual([r[1] for r in self.cells(page)], [["? Not known", "\u2713 Fixed"]] * 2)
+        self.assertIn("The run without Kura did not finish.", page["quiet"])
+        self.assertNotIn("prevented", page["text"])
+        self.assertFalse(any("gain" in b["pairs"][0][1]["cls"] for b in page["blocks"]))
 
-    def test_required_items_go_in_the_grey_line_not_the_suggestion_count(self):
+    def test_the_blocks_follow_the_headline(self):
         data = self.data()
         kc = data["kuraConsidered"]
-        kc["items"] = [dict(kc["items"][0], raisedWith=True, requiredWith=True),
-                       dict(kc["items"][1], raisedWith=True, requiredWith=False),
-                       dict(kc["items"][1], raisedWith=False, requiredWith=False)]
-        self.assertEqual(self.counts(data)["Kura\u2019s suggestions"], ["1", "+ 1 required"])
+        kc["items"], kc["otherItems"], kc["planRisks"], kc["planThreats"] = [], [], [], 0
+        data["planReviewState"] = "approved"
+        c = self.caught
+        # Listed safe first, prevented last: the page shows them in the headline's order.
+        kc["codeCaught"] = [c("already_safe", title="Safe one"), c("not_fixed", title="Open one"),
+                            c("fixed", True, title="Fixed too"), c("fixed", title="Prevented one")]
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura prevented 1 security risk")
+        self.assertEqual([b["title"] for b in page["blocks"]], ["Prevented one", "Fixed too", "Open one", "Safe one"])
+        # The table rows in the same order.
+        self.assertEqual([r["title"] for r in page["rows"]], ["Prevented one", "Fixed too", "Open one", "Safe one"])
+        # Within a group, the order they came in.
+        kc["codeCaught"] = [c("already_safe", title="Safe A"), c("fixed", title="Prevented A"),
+                            c("already_safe", title="Safe B"), c("fixed", title="Prevented B")]
+        self.assertEqual([b["title"] for b in render_page(data)["blocks"]], ["Prevented A", "Prevented B", "Safe A", "Safe B"])
 
-    def test_a_real_zero_shows_0(self):
+    def test_a_baseline_that_did_not_complete_prevents_nothing(self):
         data = self.data()
         kc = data["kuraConsidered"]
-        kc["planRisks"], kc["codeCaught"], kc["items"] = [], [], []
-        counts = self.counts(data)
-        self.assertEqual(counts["Threats Kura found"], ["0", "0 in the plan \u00b7 0 in the code"])
-        self.assertEqual(counts["Kura\u2019s suggestions"], ["0"])
+        kc["items"], kc["otherItems"], kc["planRisks"], kc["planThreats"] = [], [], [], 0
+        data["planReviewState"] = "approved"
+        kc["codeCaught"] = [self.caught("fixed")]
+        for status in ("crashed", "error", "missing"):
+            with self.subTest(status=status):
+                data["runs"]["without"]["status"] = status
+                page = render_page(data)
+                self.assertEqual(page["headline"], "Kura found 1 security risk")
+                # A run that did not complete: what is missing from it is not known, never a miss.
+                self.assertEqual(self.numbers(page), ["1", "1/1", "0"])
+                self.assertFalse(page["tiles"][1]["gain"])
+                self.assertFalse(any("gain" in b["pairs"][0][1]["cls"] for b in page["blocks"]))
 
-    def test_only_the_baselines_review_loaded_shows_a_dash_never_0(self):
-        # Kura's review of the run without it loaded, the Kura run's did not: what Kura found there is unknown.
+    def test_untitled_risks_keep_at_least(self):
+        data = self.data()
+        kc = data["kuraConsidered"]
+        kc["items"], kc["otherItems"], kc["planRisks"], kc["planThreats"] = [], [], [], 0
+        data["planReviewState"] = "approved"
+        kc["codeCaught"], kc["untitledThreats"] = [self.caught("fixed"), self.caught("already_safe", title="Logs")], 1
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura prevented 1 security risk")
+        self.assertEqual(self.numbers(page), ["2+", "1/1", "0"])
+        kc["codeCaught"] = [self.caught("already_safe", title="Logs")]
+        self.assertEqual(self.headline(data), "Kura found at least 1 security risk")
+
+    def test_a_headline_with_only_suggestions_says_so(self):
+        data = self.data()
+        kc = data["kuraConsidered"]
+        kc["items"] = [dict(item, raisedWith=True, requiredWith=False, needsJudgment=False) for item in kc["items"][:2]]
+        kc["otherItems"], kc["codeCaught"] = [], []
+        kc["planRisks"] = [{"threat": "t", "title": "Slow exports", "plain": "Exports could hang.", "risk": "Medium",
+                            "items": [kc["items"][0]["name"]], "linked": True, "judged": True}]
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found 1 security risk")
+        # Nothing needed a fix: no fraction, never 0/0.
+        self.assertEqual(self.numbers(page), ["1", "\u2013 (Kura required no fixes)", "2"])
+        self.assertEqual(self.cells(page), [("Slow exports", ["Suggestion only"])])
+        # Nothing to compare: in Details the suggestions come first, with no empty comparison area.
+        self.assertEqual(page["blocks"], [])
+        self.assertTrue(page["suggestions"]["inDetails"])
+        self.assertEqual(page["suggestions"]["title"], "Kura suggested")
+        self.assertEqual(page["suggestions"]["intro"], "Kura did not send these to the agent.")
+        self.assertEqual(len(page["suggestions"]["items"]), 2)
+        self.assertEqual(page["alsoFound"], ["Slow exportsMedium risk.Exports could hang."
+                                             "Kura only made suggestions for it."])
+        # Suggestions but no plan threat the page can show (an older fetch, or threats without a title): their
+        # number is unknown, so none is claimed.
+        # A requirement it named did not load: it may have been required, so nothing says "only suggestions".
+        kc["planRisks"][0]["allLinked"] = False
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found 1 security risk")
+        self.assertEqual(self.cells(page), [("Slow exports", ["? Not known", "? Not known"])])
+        self.assertEqual(self.numbers(page)[1], "\u2013 (not known)")
+        self.assertEqual(page["alsoFound"], ["Slow exportsMedium risk.Exports could hang."
+                                             "Some of its requirements did not load."])
+        kc["planRisks"] = []
+        for plan_threats in (0, 1):
+            kc["planThreats"] = plan_threats
+            page = render_page(data)
+            self.assertEqual(page["headline"], "Kura made 2 suggestions.")
+            # Only suggestions and no risk rows: the suggestions are the rows.
+            self.assertEqual([cells for _, cells in self.cells(page)], [["Suggestion only"]] * 2)
+        # A judged High suggestion has a block of its own: it is still a row.
+        saved = kc["items"]
+        judged_high = dict(kc["items"][1], needsJudgment=True,
+                           outcomes={"without": {"handled": False, "plain": "No.", "evidence": []},
+                                     "with": {"handled": True, "plain": "Yes.", "evidence": []}})
+        kc["items"], kc["otherItems"] = [judged_high], [judged_high["name"]]
+        page = render_page(data)
+        self.assertEqual(len(page["blocks"]), 1)
+        self.assertEqual(self.cells(page), [(judged_high["title"], ["Suggestion only"])])
+        self.assertEqual(page["tiles"][2]["value"], "1")
+        kc["items"], kc["otherItems"] = saved, []
+        data["codeReviewState"] = "unfinished"
+        self.assertEqual(self.headline(data), "Kura\u2019s code review did not finish.")
+        # The code review's threats are counted as the code's alone.
+        data["codeReviewState"], kc["codeCaught"] = "done", [self.caught("fixed")]
+        self.assertEqual(self.headline(data), "Kura prevented 1 security risk")
+        kc["codeCaught"], data["mode"] = [self.caught("not_fixed")], None
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found 1 security risk in the code")
+        self.assertEqual(page["tiles"][0]["sub"], "in the code")
+        kc["codeCaught"] = []
+        # A High suggestion compared in a block of its own still counts.
+        kc["items"][1].update(needsJudgment=True, outcomes={"without": {"handled": False, "plain": "No.", "evidence": []},
+                                                            "with": {"handled": True, "plain": "Yes.", "evidence": []}})
+        kc["otherItems"] = [kc["items"][1]["name"]]
+        page = render_page(data)
+        self.assertEqual(len(page["blocks"]), 1)
+        self.assertEqual(page["headline"], "Kura made 2 suggestions.")
+        # Threats in the fetch that cannot be shown, and nothing raised: still never "no threats".
+        kc["items"], kc["otherItems"], kc["planThreats"] = [], [], 2
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found security risks in the plan, but their details did not load.")
+        # Said once: the headline already says it, so no warning line repeats it.
+        self.assertEqual(page["quiet"], [])
+        self.assertNotIn("Kura found no risks in the plan.", page["text"])
+
+    def test_the_headline_claims_nothing_without_a_valid_comparison_or_kuras_details(self):
         data = self.data()
         data["kuraConsidered"]["withLoaded"] = False
-        counts = self.counts(data)
-        self.assertEqual(counts["Threats Kura found"], ["\u2014"])
-        self.assertEqual(counts["Kura\u2019s suggestions"], ["\u2014"])
-
-    def test_a_failed_fetch_shows_a_dash_never_0(self):
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura\u2019s review details did not load.")
+        self.assertEqual(page["blocks"], [])
+        self.assertIn("What Kura\u2019s plan review found was not fetched.", page["quiet"])
         data = self.data()
         data["kuraConsidered"], data["kuraConsideredSkipped"] = None, "could not reach Clover"
-        counts = self.counts(data)
-        self.assertEqual(counts["Threats Kura found"], ["\u2014"])
-        self.assertEqual(counts["Kura\u2019s suggestions"], ["\u2014"])
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura\u2019s review details did not load.")
+        self.assertEqual(page["quiet"], ["Kura\u2019s review details could not be loaded (could not reach Clover)."])
+        for broken in ({"baseline": dict(self.data()["baseline"], valid=False, kuraInterventions=1)},
+                       {"kuraFailedOpen": [{"step": "plan", "reasons": ["backend_unresponsive"], "backendDown": True}]}):
+            data = self.data()
+            data.update(broken)
+            with self.subTest(broken=list(broken)):
+                page = render_page(data)
+                self.assertEqual(page["headline"], "This comparison is not valid.")
+                self.assertIn("this comparison is not valid", page["text"].lower())
+                # Only the headline, the warning and Details on the page: no numbers, no table. The findings go into
+                # Details, marked, with no green and no "Fixed after Kura asked".
+                self.assertEqual(page["order"][:4], ["task-line", "headline", "trust", "fold"])
+                self.assertEqual((page["tiles"], page["rows"]), ([], None))
+                self.assertEqual(len(page["quiet"]), 1)
+                self.assertTrue(page["quiet"][0].startswith("Not a valid comparison: "), page["quiet"])
+                self.assertTrue(all(part == "p" for part in page["order"][4:]), page["order"])
+                self.assertEqual(page["invalidFindings"], {"inDetails": True,
+                    "note": "These come from an invalid comparison, so they do not show what Kura changed."})
+                self.assertTrue(page["blocks"])
+                self.assertNotIn("Fixed after Kura asked", page["text"])
+                self.assertFalse(any("gain" in side["cls"] for b in page["blocks"] for pair in b["pairs"] for side in pair))
+        data = self.data()
+        data["runs"]["with"]["kuraLoaded"] = False
+        self.assertEqual(self.headline(data), "This comparison is not valid.")
 
-    def test_a_plan_only_run_splits_only_the_plan(self):
+    def test_a_plan_only_run_counts_only_the_plan(self):
         data = self.data()
         data["mode"] = "plan-only"
-        plan = len(data["kuraConsidered"]["planRisks"])
-        self.assertEqual(self.counts(data)["Threats Kura found"], [str(plan), "%d in the plan" % plan])
+        data["kuraConsidered"]["codeCaught"] = [self.caught("fixed")]
+        page = render_page(data)
+        self.assertFalse(any(b["where"].startswith("Found in the code") for b in page["blocks"]))
+        self.assertFalse(page["headline"].startswith("Kura found 1"))
+        self.assertIn("Plan-only run: no code was written.", page["runDetails"])
 
     def test_the_story(self):
         data = self.data(with_points=[{"plain": "An area you lack is refused.", "file": "src/passes.js", "line": None}])
         page = render_page(data)
-        # The top row first (the result, then Kura's counts), open; then what Kura did, then what it changed. An old
-        # outcomes.json's verdict is not shown.
-        self.assertEqual(page["runsIndex"], 0)
-        self.assertEqual([t for t in page["sectionOrder"] if t in ("What Kura did", "What Kura changed")],
-                         ["What Kura did", "What Kura changed"])
-        self.assertFalse(page["runsFolded"])
-        self.assertEqual(page["runs"], [["Result", "val no|Without Kura|Completed", "val yes|With Kura|Completed"]])
-        self.assertEqual([c[0] for c in page["counts"]], ["Threats Kura found", "Kura\u2019s suggestions"])
-        # No time, cost, turns or tokens anywhere: no tiles, no Overhead section.
-        self.assertNotIn("run-tiles", build_report.render(data))
-        for gone in ("Overhead", "Total time", "Cost (", "Turns", "Tokens (in"):
+        # The header, then the blocks (required first), then other differences, the review notes and the
+        # suggestions; Run details last, folded. An old outcomes.json's verdict is not shown.
+        self.assertEqual(page["order"][:6], ["task-line", "headline", "numbers", "risk-table", "trust", "fold"])
+        self.assertEqual(page["quiet"], ["Kura did not review the code."])
+        # A required change linked to no risk is a row of its own; the suggestion is a row too.
+        # A required change linked to no risk is a row of its own and counts in the fraction; a suggestion is a row
+        # only when there is no other row. The plan's risks did not load, so their number is not known.
+        self.assertEqual(self.cells(page), [("Passes open only your areas", ["\u2717 Not fixed", "\u2713 Fixed"])])
+        self.assertEqual(self.numbers(page), ["\u2013 (not known)", "1/1", "1"])
+        # Requirements but no plan threats in the fetch: the threats' number is unknown, so none is claimed.
+        self.assertEqual(page["headline"], "Kura required 1 change and made 1 suggestion.")
+        # No time, cost, turns or tokens anywhere, and none of the old look.
+        html = build_report.render(data)
+        for gone in ("run-tiles", "Fraunces", "text-transform: uppercase", 'class="chip', "journey"):
+            self.assertNotIn(gone, html)
+        for gone in ("Overhead", "Total time", "Cost (", "Turns", "Tokens (in", "Files changed", "What Kura did"):
             self.assertNotIn(gone, page["text"])
         self.assertNotIn("Any pass opens any area", page["text"])
-        self.assertNotIn("Files changed", page["text"])  # no time, cost or files changed anywhere
-        # No plan threats in this fetch: the Kura run's requirements go in one "Other requirements" card, which spans
-        # the row because it holds a Required item with its panels.
-        (card,) = page["riskCards"]
-        self.assertEqual((card["title"], card["wide"], card["chips"]), ("Other requirements", True, []))
-        self.assertEqual(card["rows"], ["RequiredPasses open only your areasFixed after Kura asked",
-                                        "SuggestedLimit exportsSuggested, not required"])
-        (item,) = page["items"]
-        self.assertEqual(item["title"], "RequiredPasses open only your areasFixed after Kura asked")
-        without, kura = item["sides"]
-        self.assertEqual((without["cls"], without["h"]), ("side no", "Without Kura · not done"))
-        self.assertEqual((kura["cls"], kura["h"]), ("side yes", "With Kura · done"))
+        required, high = page["blocks"]
+        # Under no threat: its own block, still saying whether Kura required or suggested it.
+        self.assertEqual((required["title"], required["where"], required["asks"]),
+                         ("Passes open only your areas", "High risk.",
+                          ["Kura required: Passes open only your areas"]))
+        ((without, kura),) = required["pairs"]
+        self.assertEqual((without["cls"], without["h"], without["state"]), ("side without", "Without Kura", "Not done."))
+        # Green ("gain") only for a real fix.
+        self.assertEqual((kura["cls"], kura["h"], kura["state"]), ("side with gain", "With Kura", "Fixed after Kura asked."))
         self.assertEqual(without["files"], [["guestPassService.js:48", "src/passes/guestPassService.js"]])
         self.assertTrue(without["points"][0].startswith("Any area can be put on a pass."))
         self.assertEqual(kura["files"], [["passes.js", "src/passes.js"]])
-        self.assertIn("Bonus: Encrypt stored secrets with. The run without Kura did not do this.", page["changedText"])
-        self.assertIn("Done only without Kura: Rotate signing keys title. The run with Kura did not do this.",
-                      page["changedText"])
-        self.assertEqual(page["folds"][:2], ["Kura also suggested while it only watched the run without it (1)", "Run details"])
-        # Every suggestion not shown above, one line each: not the Kura run's own (under its risk already), not the
-        # bonus one, not the one done only without Kura.
-        self.assertEqual(page["suggested"], ["Audit pass creation title \u2013 Audit pass creation plain."])
-        self.assertNotIn("Not done in either run", page["text"])
-        self.assertIn("Kura only suggests these. It does not require them.", page["text"])
-
-        # The old labels are gone.
+        # A High suggestion judged against both diffs keeps its pair, after the required ones.
+        self.assertEqual((high["title"], high["asks"]), ("Limit exports", ["Kura suggested: Limit exports"]))
+        self.assertEqual([s["state"] for s in high["pairs"][0]], ["Not done.", "Not done."])
+        self.assertEqual([s["cls"] for s in high["pairs"][0]], ["side without", "side with"])
+        self.assertEqual(page["differences"], ["Bonus: Encrypt stored secrets with. The run without Kura did not do this.",
+                                               "Done only without Kura: Rotate signing keys title. The run with Kura did not do this."])
+        # Suggestions from the watched run go in Run details, one line each.
+        self.assertEqual(page["watchedTitle"], "Kura also suggested while it only watched the run without it (1)")
+        self.assertEqual(page["watched"], ["Audit pass creation title (Medium risk) \u2013 Audit pass creation plain."])
+        self.assertIn("Kura only suggests these. It does not require them.", page["runDetails"])
+        self.assertIsNone(page["suggestions"])
+        self.assertIn("Without Kura: completed. With Kura: completed.", page["runDetails"])
         for old in ("Must", "Optional", "handled", "Client view", "Internal diagnostic", "Kura interventions"):
             self.assertNotIn(old, page["text"].split("What Kura caught")[0], old)
 
     def test_identical_sides_collapse(self):
-        kura = render_page(self.data())["items"][0]["sides"][1]
+        kura = render_page(self.data())["blocks"][0]["pairs"][0][1]
         self.assertEqual(kura["points"], [])
-        self.assertIn("Same as without Kura (2 points)", kura["text"])
+        self.assertIn("Same as without Kura (2 points).", kura["text"])
         kura = render_page(self.data(with_points=[self.POINTS[0], {"plain": "Extra areas are refused.", "file": None,
-                                                                    "line": None}]))["items"][0]["sides"][1]
+                                                                    "line": None}]))["blocks"][0]["pairs"][0][1]
         self.assertEqual(kura["points"], ["Extra areas are refused."])
-        self.assertIn("Same as without Kura (1 point)", kura["text"])
+        self.assertIn("Same as without Kura (1 point).", kura["text"])
 
     def page_for(self, session, **state):
         with TempRunDir("full") as run_dir:
@@ -2716,22 +2959,46 @@ class StoryPageTest(unittest.TestCase):
         data.update(state)
         return render_page(data)
 
-    def test_both_stages_always_show_with_their_empty_lines(self):
+
+    def test_each_review_says_when_it_added_nothing(self):
         page = self.page_for({"status": "Found", "plans": []}, codeReviewState="done")
-        self.assertEqual(page["stages"], ["1 · Plan reviewAt the planbefore any code was written",
-                                          "2 · Code reviewIn the codeafter the agent wrote it"])
-        self.assertEqual(page["planQuiet"], ["Kura found no risks in the plan."])
-        self.assertEqual(page["codeQuiet"], ["Kura\u2019s code review found nothing new."])
-        self.assertNotIn("Nothing Kura raised was done only", page["text"])
+        # Both reviews finished and found nothing: calm lines, in Run details.
+        self.assertEqual(page["quiet"], [])
+        self.assertEqual(page["calm"], ["Kura found no risks in the plan.", "Kura\u2019s code review found nothing new."])
+        self.assertEqual(page["headline"], "Kura found no security risks.")
+        self.assertEqual(page["blocks"], [])
         for state, line in (("unfinished", "Kura\u2019s code review did not finish."), ("none", "Kura did not review the code.")):
             with self.subTest(code=state):
-                self.assertEqual(self.page_for({"status": "Found", "plans": []}, codeReviewState=state)["codeQuiet"], [line])
+                self.assertEqual(self.page_for({"status": "Found", "plans": []}, codeReviewState=state)["quiet"], [line])
         for state, line in (("not_approved", "Kura did not approve the last plan."), ("none", "Kura did not review the plan.")):
             with self.subTest(plan=state):
-                self.assertEqual(self.page_for({"status": "Found", "plans": []}, planReviewState=state)["planQuiet"], [line])
-        self.assertEqual(self.page_for({"status": "Found", "plans": []}, mode="plan-only")["codeQuiet"],
-                         ["Plan-only run: no code was written."])
-
+                # Did not approve, did not review: on the page, with the code review that did not run.
+                page = self.page_for({"status": "Found", "plans": []}, planReviewState=state)
+                # A line the headline already says is not repeated.
+                self.assertEqual(page["quiet"], [x for x in (line, "Kura did not review the code.") if x != page["headline"]])
+                self.assertEqual(len(page["quiet"]), 1 if state == "not_approved" else 2)
+                self.assertEqual(page["calm"], [])
+        # A plan Kura did not approve is never called threat-free.
+        for code in ("done", "unfinished"):
+            self.assertNotIn("no threats", self.page_for({"status": "Found", "plans": []}, codeReviewState=code,
+                                                         planReviewState="not_approved")["headline"])
+        # A code review that did not finish never reads as one that found nothing.
+        self.assertEqual(self.page_for({"status": "Found", "plans": []}, codeReviewState="unfinished")["headline"],
+                         "Kura found no security risks in the plan. Its code review did not finish.")
+        self.assertEqual(self.page_for({"status": "Found", "plans": []}, codeReviewState="unfinished",
+                                       planReviewState="none")["headline"], "Kura\u2019s code review did not finish.")
+        # Neither review said anything: the headline does not say Kura found nothing, and no zeros say it either.
+        page = self.page_for({"status": "Found", "plans": []}, planReviewState="none")
+        self.assertEqual(page["headline"], "Kura did not review this run.")
+        self.assertEqual((page["tiles"], page["rows"]), ([], None))
+        for state in ({"codeReviewState": "unfinished"}, {"planReviewState": "not_approved"}):
+            self.assertEqual(self.page_for({"status": "Found", "plans": []}, **state)["tiles"], [])
+        # Both reviews ran and found nothing: the zeros are true.
+        self.assertEqual([t["value"] for t in self.page_for({"status": "Found", "plans": []})["tiles"]],
+                         ["0", "\u2013", "0"])
+        # Plan-only is no warning: it goes into Details with the calm lines.
+        page = self.page_for({"status": "Found", "plans": []}, mode="plan-only")
+        self.assertEqual((page["quiet"], page["calm"]), ([], ["Kura found no risks in the plan.", "Plan-only run: no code was written."]))
     def risk_page(self, outcomes, without=None):
         # Two plan revisions: "Cross-account read" is found in both (one risk), with requirements a and b; "Slow
         # export" with c; d is under no threat.
@@ -2759,57 +3026,445 @@ class StoryPageTest(unittest.TestCase):
         return data, render_page(data)
 
     RISK_OUTCOMES = {"planRisks": [{"threat": "Information disclosure via cross-account read in [OrderService]",
-                                    "title": "Seeing another customer's keys", "plain": "A key could read another customer's data."}],
+                                    "title": "Seeing another customer's keys", "plain": "A key could read another customer's data.",
+                                    "check": HOLDS}],
                      "requirements": [judged("Scope keys", False, True), judged("Log reads", False, True)]}
+
+
+    def test_a_plan_only_run_never_says_prevented_or_in_the_code(self):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        data["mode"] = "plan-only"
+        kc = data["kuraConsidered"]
+        kc["planRisks"] = kc["planRisks"][:1]
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found 1 security risk in the plan")
+        kc["planRisks"].append(dict(kc["planRisks"][0], title="Reading old keys"))
+        page = render_page(data)
+        self.assertEqual(page["headline"], "Kura found 2 security risks in the plan")
+        # The labels never suggest code was fixed, and nothing is green.
+        self.assertEqual([t["label"] for t in page["tiles"]],
+                         ["Risks found", "Fixed in the plan with Kura", "Suggestions"])
+        self.assertEqual(self.numbers(page)[1], "2/2")
+        self.assertFalse(page["tiles"][1]["gain"])
+        self.assertFalse(any(r["prevented"] for r in page["rows"]))
+        self.assertFalse(any("good" in c["cls"] for r in page["rows"] for c in r["cells"]))
+        self.assertNotIn("prevented", page["headline"])
+        self.assertNotIn("in the code", page["headline"])
+        # The plan was fixed after Kura asked, but no code was written: no green.
+        self.assertEqual(page["blocks"][0]["pairs"][0][1]["state"], "Fixed after Kura asked.")
+        self.assertFalse(any("gain" in side["cls"] for b in page["blocks"] for pair in b["pairs"] for side in pair))
+
+    def test_a_risk_with_one_open_change_has_no_green(self):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        # Log reads is required too, and not done: the risk is open, so Scope keys' fix is not green either.
+        for item in data["kuraConsidered"]["items"]:
+            if item["name"] == "Log reads":
+                item.update(requiredWith=True)
+                item["outcomes"]["with"]["handled"] = False
+        page = render_page(data)
+        (block,) = page["blocks"]
+        self.assertEqual([pair[1]["state"] for pair in block["pairs"]], ["Fixed after Kura asked.", "Not done."])
+        self.assertEqual([pair[1]["cls"] for pair in block["pairs"]], ["side with", "side with"])
+        self.assertNotIn("prevented", page["headline"])
+
+    def test_not_fixed_with_kura_is_red_and_the_suggestions_go_into_details(self):
+        # Kura required Scope keys, but the agent did not do it.
+        _, page = self.risk_page(dict(self.RISK_OUTCOMES, requirements=[judged("Scope keys", False, False),
+                                                                       judged("Log reads", False, True)]))
+        self.assertEqual(page["headline"], "Kura found 2 security risks")
+        self.assertEqual(self.numbers(page), ["2", "0/1", "3"])
+        # Nothing fixed with Kura: the suggestion-only risk stays in the table, one cell under "Without Kura".
+        ((title, cells), (_, merged)) = self.cells(page)
+        self.assertEqual(cells, ["\u2717 Not fixed", "\u2717 Not fixed"])
+        self.assertEqual(merged, ["Suggestion only"])
+        self.assertEqual(page["rows"][1]["cells"][0]["colspan"], "2")
+        self.assertIsNone(page["moreRisks"])
+        self.assertEqual([("bad" in c["cls"]) for c in page["rows"][0]["cells"]], [False, True])
+        self.assertTrue(page["suggestions"]["inDetails"])
+
+    def test_every_block_goes_into_details_in_the_tables_order(self):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        kc = data["kuraConsidered"]
+        # Page exports (the slow-export risk's suggestion) is High and judged against both diffs: its own block.
+        page_exports = next(item for item in kc["items"] if item["name"] == "Page exports")
+        page_exports.update(needsJudgment=True, outcomes={"without": {"handled": False, "plain": "No.", "evidence": []},
+                                                          "with": {"handled": True, "plain": "Yes.", "evidence": []}})
+        page = render_page(data)
+        # The suggestion-only risk is folded under the table (one risk is fixed with Kura): Details does not repeat its
+        # title or sentence, but keeps the suggestion's comparison under the risk it is for.
+        self.assertEqual([b["title"] for b in page["blocks"]], ["Seeing another customer's keys", None])
+        self.assertEqual([r["title"] for r in page["rows"]], ["Seeing another customer's keys"])
+        self.assertNotIn("Seeing another customer's keys", page["main"].split("Seeing another customer's keys", 1)[1])
+        self.assertEqual(page["moreRisks"]["items"], ["Denial of service via slow exportMedium risk \u00b7 not checked"])
+        # A checked one shows where in the code, and the check's note on its level.
+        kc["planRisks"][1]["check"] = dict(HOLDS, levelTooHigh="Only admins can export.")
+        self.assertEqual(render_page(data)["moreRisks"]["items"],
+                         ["Denial of service via slow exportMedium risk, likely lower here \u00b7 src/app.js:12"
+                          "The check finds this level too high: Only admins can export."])
+        folded = page["blocks"][1]
+        self.assertEqual(folded["where"], "For: Denial of service via slow export")
+        self.assertEqual([[side["state"] for side in pair] for pair in folded["pairs"]], [["Not done.", "Done."]])
+        self.assertNotIn("Page exports", " ".join(page["suggestions"]["items"]) if page["suggestions"] else "")
+        # An invalid comparison shows no table, so nothing is folded: the risk stays in Details whole.
+        invalid = render_page(dict(data, baseline=dict(data["baseline"], valid=False, kuraInterventions=1)))
+        self.assertIsNone(invalid["moreRisks"])
+        self.assertIn("Denial of service via slow export", [b["title"] for b in invalid["blocks"]])
+        self.assertEqual(page["headline"], "Kura prevented 1 security risk")
+        # A requirement it named did not load: not known, never "Suggestion only", and it counts.
+        next(r for r in kc["planRisks"] if r["title"] == "Denial of service via slow export")["allLinked"] = False
+        page = render_page(data)
+        self.assertEqual(self.cells(page)[1][1], ["? Not known", "? Not known"])
+        self.assertEqual(self.numbers(page)[1], "\u2013 (not known)")
+        self.assertEqual(page["headline"], "Kura prevented 1 security risk")
+
+    def test_the_table_has_three_left_aligned_columns_and_the_level_under_the_title(self):
+        data, page = self.risk_page(self.RISK_OUTCOMES)
+        self.assertEqual(page["head"], ["Risk", "Without Kura", "With Kura"])
+        self.assertEqual((page["rows"][0]["title"], page["rows"][0]["level"]), ("Seeing another customer's keys", "High risk \u00b7 src/app.js:12"))
+        css = re.search(r"<style>(.*?)</style>", build_report.render(data), re.S).group(1)
+        self.assertIsNone(re.search(r"\.risk-table[^{]*\{[^}]*text-align:\s*center", css))
+        self.assertIsNone(re.search(r"\.risk-table[^{]*\{[^}]*vertical-align:\s*(middle|bottom)", css))
+        self.assertRegex(css, r"\.risk-table th, \.risk-table td \{ text-align: left;[^}]*vertical-align: top;")
+        # Nothing fixed with Kura: "Suggestion only" is one cell, starting under "Without Kura".
+        data["kuraConsidered"]["items"][0]["outcomes"]["with"]["handled"] = False
+        page = render_page(data)
+        merged = page["rows"][1]["cells"][0]
+        self.assertEqual((merged["text"], merged["colspan"], merged["cls"]), ("Suggestion only", "2", "cell merged"))
+
+    def side_lines(self, page):
+        return [(r["title"], [c["line"] for c in r["cells"]]) for r in page["rows"]]
+
+    def test_each_side_has_a_short_line_from_the_change_that_decides_it(self):
+        data, page = self.risk_page(self.RISK_OUTCOMES)
+        # One required change: its own lines.
+        self.assertEqual(self.side_lines(page)[0], ("Seeing another customer's keys", ["Scope keys without.", "Scope keys with."]))
+        kc = data["kuraConsidered"]
+        scope, log_reads = (next(i for i in kc["items"] if i["name"] == n) for n in ("Scope keys", "Log reads"))
+        # Several: the one that decides the side, a change not made first.
+        log_reads.update(requiredWith=True, outcomes={"without": {"handled": True, "plain": "Log reads without.", "evidence": []},
+                                                      "with": {"handled": False, "plain": "Log reads with.", "evidence": []}})
+        page = render_page(data)
+        self.assertEqual(self.cells(page)[0][1], ["\u2717 Not fixed", "\u2717 Not fixed"])
+        self.assertEqual(self.side_lines(page)[0][1], ["Scope keys without.", "Log reads with."])
+        log_reads["outcomes"]["with"]["handled"] = True
+        self.assertEqual(self.side_lines(render_page(data))[0][1], ["Scope keys without.", "Scope keys with."])
+        # No line given: none shown.
+        scope["outcomes"]["with"]["plain"] = log_reads["outcomes"]["with"]["plain"] = None
+        self.assertEqual(self.side_lines(render_page(data))[0][1], ["Scope keys without.", None])
+        # A side that is not known has no line.
+        kc["planRisks"][0]["allLinked"] = False
+        page = render_page(data)
+        self.assertEqual(self.cells(page)[0][1], ["? Not known", "? Not known"])
+        self.assertEqual(self.side_lines(page)[0][1], [None, None])
+
+    def test_code_review_rows_take_their_own_side_lines(self):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        kc = data["kuraConsidered"]
+        kc["items"], kc["otherItems"], kc["planRisks"] = [], [], []
+        kc["codeCaught"] = [dict(self.caught("fixed"), withoutPlain="Any size is read at once.", withPlain="Files are read in parts."),
+                            dict(self.caught("already_safe", title="Files"), withoutPlain=None, withPlain=None),
+                            dict(self.caught("not_fixed", judged=False, title="Logs"), withoutPlain="Not seen.", withPlain="Errors show it.")]
+        page = render_page(data)
+        self.assertEqual(self.side_lines(page), [("Big uploads", ["Any size is read at once.", "Files are read in parts."]),
+                                                 # Not known without Kura: no line there.
+                                                 ("Logs", [None, "Errors show it."]),
+                                                 # Already safe and no line given: why it is safe.
+                                                 ("Files", [None, "A guard keeps it out."])])
+
+    def fold_page(self, extra_risks=(), fixed=True, caught=()):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        kc = data["kuraConsidered"]
+        if not fixed:
+            next(i for i in kc["items"] if i["name"] == "Scope keys")["outcomes"]["with"]["handled"] = False
+        for title, items in extra_risks:
+            kc["planRisks"].append({"threat": title, "title": title, "plain": title + " could hurt.", "risk": "Low",
+                                    "severity": 2, "items": items, "linked": bool(items), "allLinked": True, "judged": True})
+        kc["codeCaught"] = list(caught)
+        return render_page(data)
+
+    def test_suggestion_only_risks_fold_under_the_table_once_one_is_fixed(self):
+        page = self.fold_page()
+        self.assertEqual(page["moreRisks"]["summary"], "1 more risk, suggestion only")
+        self.assertFalse(page["moreRisks"]["open"])
+        # Several, mixed with a risk not fixed and one Kura required nothing for: only the suggestion-only ones fold.
+        page = self.fold_page(extra_risks=(("Old links stay open", ["Name files"]), ("Nothing asked here", []),
+                                           ("Logs keep names", ["Name files"])),
+                              caught=[self.caught("not_fixed", title="Errors show paths")])
+        self.assertEqual(page["moreRisks"]["summary"], "3 more risks, suggestions only")
+        self.assertEqual(page["moreRisks"]["items"],
+                         ["Denial of service via slow exportMedium risk \u00b7 not checked", "Old links stay openLow riskOld links stay open could hurt.",
+                          "Logs keep namesLow riskLogs keep names could hurt."])
+        self.assertEqual(self.cells(page), [("Seeing another customer's keys", ["\u2717 Not fixed", "\u2713 Fixed"]),
+                                            ("Errors show paths", ["\u2717 Not fixed", "\u2717 Not fixed"]),
+                                            ("Nothing asked here", ["Nothing required"])])
+        # The numbers count every risk, folded or not.
+        self.assertEqual(self.numbers(page), ["6", "1/2", "3"])
+        # Details does not repeat them.
+        for title in ("Old links stay open", "Logs keep names", "Denial of service via slow export"):
+            self.assertNotIn(title, " ".join(page["alsoFound"]))
+            self.assertNotIn(title, [b["title"] for b in page["blocks"]])
+        self.assertIn("Nothing asked here", " ".join(page["alsoFound"]))
+        # Nothing fixed with Kura: they stay in the table.
+        page = self.fold_page(extra_risks=(("Old links stay open", ["Name files"]),), fixed=False)
+        self.assertIsNone(page["moreRisks"])
+        self.assertEqual([c for _, c in self.cells(page)][1:], [["Suggestion only"], ["Suggestion only"]])
+
+    def checked(self, holds, reason="The app has no such users.", **extra):
+        return dict({"holds": holds, "reason": reason, "evidence": [{"file": "src/users.js", "line": 7, "side": "without"}]}, **extra)
+
+    def held_page(self, check, requirements=None, extra_risks=()):
+        outcomes = dict(self.RISK_OUTCOMES, planRisks=[dict(self.RISK_OUTCOMES["planRisks"][0], check=check)] + list(extra_risks))
+        if requirements is not None:
+            outcomes["requirements"] = requirements
+        return self.risk_page(outcomes)
+
+    def test_a_risk_that_does_not_hold_leaves_the_table_and_the_numbers_even_when_required(self):
+        data, page = self.held_page(self.checked(False))
+        # Scope keys was required and fixed only with Kura: it would read as prevented, but the risk does not hold.
+        self.assertNotIn("prevented", page["headline"])
+        self.assertNotIn("Seeing another customer's keys", [r["title"] for r in page["rows"] or []])
+        self.assertNotIn("Seeing another customer's keys", page["main"])
+        self.assertFalse(any(t["gain"] for t in page["tiles"]))
+        # Its suggestion (Log reads) is not counted either; Page exports (the other risk) and Name files (no risk) are.
+        self.assertEqual(page["tiles"][2]["value"], "2")
+        # Details: one group, with the reason, where it looked and what Kura asked.
+        self.assertIn("Risks that do not hold up in this app", page["runDetails"])
+        self.assertIn("Why it does not hold: The app has no such users.", page["runDetails"])
+        self.assertIn("Kura required: Scope keys title (Medium risk)", page["runDetails"])
+        self.assertIn("users.js:7, without Kura", page["runDetails"])
+        self.assertNotIn("Seeing another customer's keys", [b["title"] for b in page["blocks"]])
+
+    def test_when_no_risk_holds_the_headline_says_so(self):
+        denial = {"threat": "Denial of service via slow export in ExportController", "title": "Slow exports", "plain": "Exports hang.",
+                  "check": self.checked(False, reason="Exports are capped at a small size.")}
+        _, page = self.held_page(self.checked(False), extra_risks=[denial])
+        self.assertEqual(page["headline"], "None of the 2 risks Kura raised hold up in this app.")
+        self.assertNotIn("Kura found", page["main"])
+        _, page = self.held_page(self.checked(False), extra_risks=[dict(denial, check=HOLDS)])
+        self.assertEqual(page["headline"], "Kura found 1 security risk")
+        data, _ = self.held_page(self.checked(False), extra_risks=[denial])
+        kc = data["kuraConsidered"]
+        kc["planRisks"] = kc["planRisks"][:1]
+        self.assertEqual(render_page(data)["headline"], "The one risk Kura raised does not hold up in this app.")
+        # A code review that did not finish is still said, never as a plan free of risks.
+        data["codeReviewState"], data["planReviewState"] = "unfinished", "approved"
+        self.assertEqual(render_page(data)["headline"], "The one risk Kura raised does not hold up in this app. Its code review did not finish.")
+        data["codeReviewState"] = "done"
+        # A threat that was never checked (its details did not load) keeps the headline from saying none hold.
+        kc["untitledThreats"] = 1
+        self.assertEqual(render_page(data)["headline"], "Kura found security risks, but some of their details did not load.")
+
+    def test_a_risk_without_a_check_waits_and_shows_as_not_checked(self):
+        data, page = self.held_page(None)
+        self.assertIn("planRisks: Information disclosure via cross-account read in [OrderService] (check)",
+                      build_report.pending_outcome_names(data))
+        # --skip-check opens it: the risk stays (when unsure, it holds), marked as not checked.
+        self.assertEqual((page["rows"][0]["title"], page["rows"][0]["level"]), ("Seeing another customer's keys", "High risk \u00b7 not checked"))
+        self.assertEqual(page["blocks"][0]["where"], "High risk. Not checked.")
+        # A check without a reason is no check.
+        data, _ = self.held_page({"holds": False})
+        self.assertIsNone(data["kuraConsidered"]["planRisks"][0]["check"]["holds"])
+
+    def test_a_risk_both_runs_fixed_still_holds(self):
+        _, page = self.held_page(self.checked(True, reason="Any signed-in user can call it."),
+                                 requirements=[judged("Scope keys", True, True), judged("Log reads", False, True)])
+        self.assertEqual(self.cells(page)[0], ("Seeing another customer's keys", ["\u2713 Fixed", "\u2713 Fixed"]))
+        self.assertFalse(page["rows"][0]["prevented"])
+        self.assertEqual(page["headline"], "Kura found 2 security risks")
+
+    def test_the_level_stays_as_kura_gave_it_and_the_place_comes_from_the_check(self):
+        check = self.checked(True, reason="Keys are shared.", levelTooHigh="Only admins can make keys.")
+        _, page = self.held_page(check)
+        # Kura's level stays; a short note says the check finds it likely lower here, and Details says why.
+        self.assertEqual(page["rows"][0]["level"], "High risk, likely lower here \u00b7 src/users.js:7, without Kura")
+        self.assertEqual(page["blocks"][0]["where"], "High risk. The check finds this level too high: Only admins can make keys.")
+        # No evidence: no place.
+        _, page = self.held_page(dict(check, evidence=[]))
+        self.assertEqual(page["rows"][0]["level"], "High risk, likely lower here")
+        # The line is in the Kura run's code, or in both: said so, or nothing added.
+        _, page = self.held_page(dict(check, levelTooHigh=None, evidence=[{"file": "src/users.js", "line": 7, "side": "with"}]))
+        self.assertEqual(page["rows"][0]["level"], "High risk \u00b7 src/users.js:7, with Kura")
+        _, page = self.held_page(dict(check, levelTooHigh=None, evidence=[{"file": "src/users.js", "line": 7, "side": "both"}]))
+        self.assertEqual(page["rows"][0]["level"], "High risk \u00b7 src/users.js:7")
+        # No side (an older outcomes.json): the file only, never a line that may be the other run's.
+        data, page = self.held_page(dict(check, levelTooHigh=None, evidence=[{"file": "src/users.js", "line": 7}]))
+        self.assertEqual(page["rows"][0]["level"], "High risk \u00b7 src/users.js")
+        self.assertEqual(data["kuraConsidered"]["planRisks"][0]["check"]["evidence"], [{"file": "src/users.js", "line": None, "side": None}])
+
+    def test_a_code_review_risk_that_does_not_hold_is_not_counted(self):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        kc = data["kuraConsidered"]
+        kc["items"], kc["otherItems"], kc["planRisks"] = [], [], []
+        kc["codeCaught"] = [dict(self.caught("fixed"), check=self.checked(False, reason="Uploads are capped at 1 MB.")),
+                            dict(self.caught("not_fixed", title="Logs"), check=HOLDS)]
+        page = render_page(data)
+        self.assertEqual([r["title"] for r in page["rows"]], ["Logs"])
+        self.assertEqual(self.numbers(page)[:2], ["1 (in the code)", "0/1"])
+        self.assertIn("Big uploadsMedium risk.Big uploads could hurt.Why it does not hold: Uploads are capped at 1 MB.", page["runDetails"])
+        self.assertIn("Kura\u2019s code review asked for a fix; it was made.", page["runDetails"])
+
+    def test_a_page_of_suggestions_only_has_one_advice_column(self):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        kc = data["kuraConsidered"]
+        kc["planRisks"] = kc["planRisks"][1:]
+        kc["items"] = [i for i in kc["items"] if not i["requiredWith"]]
+        page = render_page(data)
+        self.assertEqual(page["head"], ["Risk", "Kura\u2019s advice"])
+        self.assertEqual([(r["title"], [(c["text"], c["line"], c["colspan"]) for c in r["cells"]]) for r in page["rows"]],
+                         [("Denial of service via slow export", [("Suggestion only", "Page exports", None)])])
+        self.assertEqual(self.numbers(page)[1], "\u2013 (Kura required no fixes)")
+
+    WHY = (" Kura asks the agent for a fix only when a risk is serious and clearly part of the plan, so the agent stays focused"
+           " on what matters most. Clover\u2019s pages leave suggestions out, so you\u2019ll see %s only in this report.")
+
+    def suggestions_only(self, checks=(HOLDS, HOLDS)):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        kc = data["kuraConsidered"]
+        kc["planRisks"] = kc["planRisks"][1:]
+        kc["items"] = [i for i in kc["items"] if not i["requiredWith"]]
+        kc["planRisks"][0]["check"] = checks[0]
+        return data, kc
+
+    def test_a_table_of_suggestions_only_says_why_above_it(self):
+        data, kc = self.suggestions_only()
+        page = render_page(data)
+        self.assertEqual(page["suggestionNotes"], [["above", "This is a suggestion: a real risk that is smaller, or less clearly part of"
+                                                    " this plan." + self.WHY % "it"]])
+        # Two: plural.
+        extra = dict(kc["planRisks"][0], threat="Leak via logs", title="Logs keep secrets", items=["Name files"])
+        kc["planRisks"].append(extra)
+        self.assertEqual(render_page(data)["suggestionNotes"], [["above", "These are suggestions: real risks that are smaller, or less"
+                                                                " clearly part of this plan." + self.WHY % "them"]])
+        # One not checked (opened with --skip-check): not called real.
+        extra["check"] = {"holds": None, "reason": None, "evidence": [], "levelTooHigh": None}
+        self.assertTrue(render_page(data)["suggestionNotes"][0][1].startswith("These are suggestions: risks that are smaller"))
+        # No text on the rows themselves.
+        self.assertEqual([c["text"] for r in render_page(data)["rows"] for c in r["cells"]], ["Suggestion only", "Suggestion only"])
+
+    def test_suggestions_with_no_risk_are_not_called_risks(self):
+        data, kc = self.suggestions_only()
+        kc["planRisks"], kc["planThreats"] = [], 0
+        page = render_page(data)
+        self.assertEqual(page["suggestionNotes"], [["above", "These are suggestions: changes that are less clearly needed for this"
+                                                    " plan." + self.WHY % "them"]])
+
+    def test_suggestions_in_the_fold_say_why_at_its_top(self):
+        page = self.fold_page()
+        # Its risk was not checked: a risk, not "a real risk".
+        self.assertEqual(page["suggestionNotes"], [["fold", "This is a suggestion: a risk that is smaller, or less clearly part of"
+                                                    " this plan." + self.WHY % "it"]])
+        page = self.fold_page(extra_risks=(("Old links stay open", ["Name files"]),))
+        self.assertEqual([n[0] for n in page["suggestionNotes"]], ["fold"])
+        self.assertTrue(page["suggestionNotes"][0][1].startswith("These are suggestions: "))
+        self.assertTrue(page["suggestionNotes"][0][1].endswith(self.WHY % "them"))
+
+    def test_suggestions_beside_other_rows_say_which_rows_under_the_table(self):
+        page = self.fold_page(fixed=False)
+        self.assertIsNone(page["moreRisks"])
+        self.assertEqual([n[0] for n in page["suggestionNotes"]], ["under"])
+        self.assertTrue(page["suggestionNotes"][0][1].startswith("The suggestion is a "), page["suggestionNotes"])
+        self.assertIn("risk that is smaller, or less clearly part of this plan." + self.WHY % "it", page["suggestionNotes"][0][1])
+
+    def test_three_boxes_fill_the_row_in_every_result(self):
+        labels = ["Risks found", "Fixed with Kura", "Suggestions"]
+        c = self.caught
+        cases = {"prevented": [c("fixed")], "required, not fixed": [c("not_fixed")], "nothing found": []}
+        for name, caught in cases.items():
+            for without in ("finished", "timed_out"):
+                with self.subTest(name, without=without):
+                    data = self.data()
+                    kc = data["kuraConsidered"]
+                    kc["items"], kc["otherItems"], kc["planRisks"], kc["planThreats"] = [], [], [], 0
+                    kc["codeCaught"] = caught
+                    data["planReviewState"] = "approved"
+                    if without != "finished":
+                        data["runs"]["without"]["status"] = without
+                    self.assertEqual([t["label"] for t in render_page(data)["tiles"]], labels)
+        data, _ = self.suggestions_only()
+        self.assertEqual([t["label"] for t in render_page(data)["tiles"]], labels)
+        # The grid has one column per box, at every width.
+        template = open(os.path.join(HERE, "..", "scripts", "report_template.html")).read()
+        self.assertIn(".numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));", template)
+        self.assertNotIn("repeat(4,", template)
+        self.assertNotIn(".numbers { grid-template-columns", template)
+
+    def test_no_suggestion_row_no_note(self):
+        _, page = self.risk_page(dict(self.RISK_OUTCOMES))
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        kc = data["kuraConsidered"]
+        kc["planRisks"] = kc["planRisks"][:1]
+        kc["items"] = [i for i in kc["items"] if i["requiredWith"]]
+        self.assertEqual(render_page(data)["suggestionNotes"], [])
+
+    def test_lines_that_say_something_did_not_finish_stay_on_the_page(self):
+        data, _ = self.risk_page(self.RISK_OUTCOMES)
+        data["codeReviewState"] = "unfinished"
+        page = render_page(data)
+        self.assertIn("Kura\u2019s code review did not finish.", page["quiet"])
+        self.assertEqual(page["calm"], [])
+        data["codeReviewState"] = "done"
+        page = render_page(data)
+        self.assertEqual(page["quiet"], [])
+        self.assertEqual(page["calm"], ["Kura\u2019s code review found nothing new."])
 
     def test_each_plan_risk_holds_the_requirements_it_raised(self):
         data, page = self.risk_page(self.RISK_OUTCOMES)
         self.assertEqual([r["items"] for r in data["kuraConsidered"]["planRisks"]], [["Scope keys", "Log reads"], ["Page exports"]])
         self.assertEqual(data["kuraConsidered"]["otherItems"], ["Name files"])
-        high, medium, other = page["riskCards"]
-        self.assertEqual(high, {"wide": True, "chips": ["Kura required a fix", "Risk: High"], "title": "Seeing another customer's keys",
-                                "plain": "A key could read another customer's data.",
-                                "rows": ["RequiredScope keys titleFixed after Kura asked",
-                                         "SuggestedLog reads titleSuggested, not requiredAdded anyway"]})
-        # No plain words for it yet: its own title, cut to its point; suggestions only, so it is not wide.
-        self.assertEqual((medium["wide"], medium["chips"], medium["title"], medium["plain"]),
-                         (False, ["Suggestions only", "Risk: Medium"], "Denial of service via slow export", None))
-        self.assertEqual(medium["rows"], ["SuggestedPage exportsSuggested, not required"])
-        self.assertEqual((other["title"], other["chips"], other["rows"]),
-                         ("Other requirements", [], ["SuggestedName filesSuggested, not required"]))
-        # The Required item keeps its without/with panels.
-        (item,) = page["items"]
-        self.assertEqual([side["h"] for side in item["sides"]], ["Without Kura · not done", "With Kura · done"])
+        # The threat with a required item gets a block; its suggestion (Medium, not compared) goes to the suggestions.
+        (block,) = page["blocks"]
+        self.assertEqual((block["title"], block["where"], block["plain"], block["asks"]),
+                         ("Seeing another customer's keys", "High risk.",
+                          "A key could read another customer's data.", ["Kura required: Scope keys title"]))
+        self.assertEqual([[side["h"], side["state"]] for side in block["pairs"][0]],
+                         [["Without Kura", "Not done."], ["With Kura", "Fixed after Kura asked."]])
+        self.assertEqual(block["notes"], [])
+        # No plain words for it yet: its own title, cut to its point; it holds only a suggestion, so no block, and
+        # one risk is fixed with Kura, so it is folded under the table, not repeated in Details.
+        self.assertEqual(page["alsoFound"], [])
+        self.assertEqual(page["moreRisks"], {"summary": "1 more risk, suggestion only", "open": False,
+                                             "items": ["Denial of service via slow exportMedium risk \u00b7 not checked"]})
+        # Each suggestion names the threat it is for, when it has one.
+        self.assertEqual(page["suggestions"]["items"], ["Log reads titleLog reads plain.For: Seeing another customer's keys"
+                                                        "The agent added it anyway.", "Name files",
+                                                        "Page exportsFor: Denial of service via slow export"])
+        # The page: numbers, table, the folded suggestion-only risks, warnings, then Details with everything else.
+        self.assertEqual(page["order"][2:7], ["numbers", "risk-table", "more-risks", "trust", "fold"])
+        self.assertTrue(page["suggestions"]["inDetails"])
+        self.assertEqual(page["suggestions"]["title"], "Kura also suggested")
         # The unnamed risk waits for its plain words; until then step 01 keeps outcomes.json's risks.
         self.assertEqual(data["kuraConsidered"]["pending"], 1)
         # finish asks for it before opening the report: the risk, plus the two suggestions with no plain title.
         self.assertEqual(build_report.pending_outcomes(data), 3)
+        # Named, so the agent can fill them in one go.
+        self.assertEqual(build_report.pending_outcome_names(data), [
+            "requirements: Name files (title and plain)", "requirements: Page exports (title and plain)",
+            "planRisks: Denial of service via slow export in ExportController (title and plain, check)"])
         named = dict(self.RISK_OUTCOMES, planRisks=[])
         self.assertEqual(build_report.pending_outcomes(self.risk_page(named)[0]) - build_report.pending_outcomes(data), 1)
         named = dict(self.RISK_OUTCOMES, risks=["old words"], planRisks=self.RISK_OUTCOMES["planRisks"] + [
-            {"threat": "Denial of service via slow export in ExportController", "title": "Slow exports", "plain": "Exports could hang."}])
+            {"threat": "Denial of service via slow export in ExportController", "title": "Slow exports", "plain": "Exports could hang.",
+             "check": HOLDS}])
         step = self.risk_page(named)[0]["timeline"][0]
         self.assertEqual((step["lead"], step["rest"]), ("Kura read the agent\u2019s plan and found 2 risks",
                                                         ": seeing another customer's keys; slow exports."))
         self.assertIn("old words", self.risk_page(dict(self.RISK_OUTCOMES, risks=["old words"]))[0]["timeline"][0]["rest"])
 
-    def test_the_fold_lists_only_suggestions_not_shown_under_a_risk(self):
+    def test_run_details_list_only_the_watched_runs_suggestions(self):
         _, page = self.risk_page(self.RISK_OUTCOMES)
-        self.assertNotIn("Kura also suggested", " ".join(page["folds"]))
+        self.assertEqual(page["watched"], [])
+        self.assertNotIn("while it only watched", page["text"])
         without = considered_session(requirement_row("Watch only"))
         _, page = self.risk_page(self.RISK_OUTCOMES, without=without)
-        self.assertEqual(page["suggested"], ["Watch only"])
+        self.assertEqual(page["watched"], ["Watch only (Medium risk)"])
+        self.assertNotIn("Watch only", " ".join(page["suggestions"]["items"]))
 
-    def test_the_fold_says_its_suggestions_came_from_the_watch_only_review_not_the_top_rows_count(self):
-        # The tile counts the Kura run's suggestions, while the fold lists those only
-        # Kura's watch-only review of the run without it raised.
+    def test_the_watched_suggestions_say_where_they_came_from_and_stay_out_of_kuras_own(self):
         without = considered_session(requirement_row("Watch only"), requirement_row("Watch too"))
         _, page = self.risk_page(self.RISK_OUTCOMES, without=without)
-        self.assertIn("Kura also suggested while it only watched the run without it (2)", page["folds"])
-        self.assertNotIn("Kura also suggested (not required) (2)", page["folds"])
-        # The tile counts only the Kura run's own suggestions (Log reads, Page exports, Name files), never the fold's.
-        self.assertEqual(page["counts"][1][:2], ["Kura\u2019s suggestions", "3"])
-
+        self.assertEqual(page["watchedTitle"], "Kura also suggested while it only watched the run without it (2)")
+        # The main list holds only the Kura run's own suggestions (Log reads, Name files, Page exports).
+        self.assertEqual(len(page["suggestions"]["items"]), 3)
     def test_run_details_say_what_kura_reviewed_with_enforcement_off(self):
         # Enforcement off in Clover; the baseline's plan review raised items. The line must not
         # say Kura did not review.
@@ -2848,16 +3503,20 @@ class StoryPageTest(unittest.TestCase):
         data["strategy"] = "plugin-off"
         self.assertIn("Kura was off. It did not review the plan or the code.", render_page(data)["text"])
 
+
     def test_a_required_item_not_yet_checked_waits(self):
         _, page = self.risk_page({"planRisks": self.RISK_OUTCOMES["planRisks"]})
-        self.assertEqual(page["riskCards"][0]["rows"][0], "RequiredScope keysWaiting to be checked")
+        self.assertEqual([side["state"] for side in page["blocks"][0]["pairs"][0]], ["Not checked yet.", "Not checked yet."])
+        self.assertEqual(page["headline"],
+                         "Kura found 2 security risks")
 
     def test_required_only_by_the_watch_only_review_is_a_suggestion_here(self):
         # The baseline's review required "Log reads"; the Kura run only suggested it.
         without = considered_session(requirement_row("Log reads", "Must"))
         _, page = self.risk_page(self.RISK_OUTCOMES, without=without)
-        self.assertIn("SuggestedLog reads titleSuggested, not requiredAdded anyway", page["riskCards"][0]["rows"])
-        self.assertEqual(page["riskCards"][0]["chips"][0], "Kura required a fix")  # Scope keys: the Kura run's own Must
+        # Judged against both diffs (the baseline's review required it), so it keeps its pair, as a suggestion.
+        self.assertEqual(page["blocks"][0]["asks"], ["Kura required: Scope keys title", "Kura suggested: Log reads title"])
+        self.assertNotIn("Log reads", " ".join(page["suggestions"]["items"]))
         only = {"status": "Found", "implementation": [], "plans": [{"intervention_mode": "AnyTask", "requirements": [
             dict(requirement_row("Log reads"), id="b")], "threats": [{"title": "Leak via logs", "threat_level": "Medium",
                                                                     "requirement_ids": ["b"]}]}]}
@@ -2867,13 +3526,25 @@ class StoryPageTest(unittest.TestCase):
                 with open(os.path.join(run_dir, name), "w") as out:
                     json.dump(value, out)
             page = render_page(build_report.build_data(run_dir))
-        self.assertEqual(page["riskCards"][0]["chips"], ["Suggestions only", "Risk: Medium"])
+        self.assertEqual(page["blocks"], [])
+        self.assertEqual(page["suggestions"]["items"], ["Log readsFor: Leak via logs"])
+        self.assertEqual(page["headline"], "Kura found 1 security risk")
 
     def test_done_in_both_is_not_credited_to_kura_and_high_suggestions_keep_panels(self):
         outcomes = dict(self.RISK_OUTCOMES, requirements=[judged("Scope keys", True, True), judged("Log reads", False, True)])
         _, page = self.risk_page(outcomes)
-        self.assertEqual(page["riskCards"][0]["rows"][0], "RequiredScope keys titleDone in both runs")
-        # A High suggestion judged against both diffs keeps its panels, and its card spans the row.
+        (block,) = page["blocks"]
+        self.assertEqual([side["state"] for side in block["pairs"][0]], ["Done.", "Done."])
+        self.assertEqual(block["pairs"][0][1]["cls"], "side with")  # done in both: no green
+        self.assertEqual(block["notes"], ["The run without Kura did this too."])
+        self.assertNotIn("Fixed after Kura asked", page["text"])
+        self.assertEqual(page["headline"], "Kura found 2 security risks")
+        # Done only without Kura: said plainly.
+        _, page = self.risk_page(dict(self.RISK_OUTCOMES, requirements=[judged("Scope keys", True, False)]))
+        self.assertEqual(page["blocks"][0]["notes"], ["Only the run without Kura did this."])
+        self.assertEqual(page["differences"], [])  # said once, in its block
+        self.assertEqual(page["headline"], "Kura found 2 security risks")
+        # A High suggestion judged against both diffs keeps its pair.
         session_rows = {"status": "Found", "implementation": [], "plans": [{"intervention_mode": "AnyTask", "requirements": [
             dict(requirement_row("Log reads", "Optional", "High"), id="b")], "threats": [
             {"title": "Leak via logs", "threat_level": "High", "requirement_ids": ["b"]}]}]}
@@ -2883,10 +3554,11 @@ class StoryPageTest(unittest.TestCase):
                 with open(os.path.join(run_dir, name), "w") as out:
                     json.dump(value, out)
             page = render_page(build_report.build_data(run_dir))
-        (card,) = page["riskCards"]
-        self.assertTrue(card["wide"])
-        self.assertEqual(card["chips"][0], "Suggestions only")
-        self.assertIn("With Kura · done", page["changedText"])
+        (block,) = page["blocks"]
+        self.assertEqual((block["title"], block["asks"]), ("Leak via logs", ["Kura suggested: Log reads title"]))
+        self.assertEqual([side["state"] for side in block["pairs"][0]], ["Not done.", "Done."])
+        self.assertEqual(block["pairs"][0][1]["cls"], "side with")  # a suggestion done: not a fix Kura required
+        self.assertEqual(page["headline"], "Kura found 1 security risk")
 
     def test_missing_links_or_session_are_not_read_as_none(self):
         # An older fetch: the threat names a requirement, but the saved requirement has no id.
@@ -2897,10 +3569,16 @@ class StoryPageTest(unittest.TestCase):
             with open(os.path.join(run_dir, "kura-considered.with.json"), "w") as out:
                 json.dump(session, out)
             page = render_page(build_report.build_data(run_dir))
-        risk, other = page["riskCards"]
-        self.assertEqual((risk["chips"], other["title"]), (["Risk: Low"], "Other requirements"))
-        self.assertIn("Its requirements are listed under Other requirements.", page["changedText"])
-        self.assertNotIn("Kura raised no requirement for it.", page["changedText"])
+        self.assertEqual(page["alsoFound"], ["Leak via logsLow risk. Not checked.Its requirements could not be matched to it."])
+        self.assertEqual(page["suggestions"]["items"], ["Log reads"])
+        # None of them fetched anywhere: the same, never an association with other items.
+        session["plans"][0]["requirements"] = []
+        with TempRunDir("full") as run_dir:
+            with open(os.path.join(run_dir, "kura-considered.with.json"), "w") as out:
+                json.dump(session, out)
+            page = render_page(build_report.build_data(run_dir))
+        self.assertEqual(page["alsoFound"], ["Leak via logsLow risk. Not checked.Its requirements could not be matched to it."])
+        self.assertNotIn("Kura raised no requirement for it.", page["text"])
         # Only the baseline's session: nothing is said of what the Kura run's plan review found.
         with TempRunDir("full") as run_dir:
             with open(os.path.join(run_dir, "kura-considered.without.json"), "w") as out:
@@ -2908,18 +3586,29 @@ class StoryPageTest(unittest.TestCase):
             with open(os.path.join(run_dir, "with.kura.log"), "w") as log_file:
                 log_file.write(PlanSectionTest.verdict(True, 0))
             page = render_page(build_report.build_data(run_dir))
-        self.assertEqual(page["planQuiet"], ["What Kura\u2019s plan review found was not fetched."])
+        self.assertEqual(page["quiet"][0], "What Kura\u2019s plan review found was not fetched.")
+        self.assertEqual(page["headline"], "Kura\u2019s review details did not load.")
 
-    def test_a_risk_with_no_requirement_gets_no_outcome_chip(self):
+    def test_a_risk_with_no_requirement_is_listed_without_a_comparison(self):
         session = {"status": "Found", "implementation": [], "plans": [{"intervention_mode": "AnyTask", "requirements": [],
                    "threats": [{"title": "Leak via logs", "threat_level": "Low", "requirement_ids": []}]}]}
         with TempRunDir("full") as run_dir:
             with open(os.path.join(run_dir, "kura-considered.with.json"), "w") as out:
                 json.dump(session, out)
             page = render_page(build_report.build_data(run_dir))
-        (card,) = page["riskCards"]
-        self.assertEqual(card["chips"], ["Risk: Low"])
-        self.assertIn("Kura raised no requirement for it.", page["changedText"])
+        self.assertEqual(page["blocks"], [])
+        self.assertEqual(page["alsoFound"], ["Leak via logsLow risk. Not checked.Kura raised no requirement for it."])
+        self.assertEqual(page["headline"], "Kura found 1 security risk")
+    def test_plan_threats_without_a_title_are_counted_apart(self):
+        session = {"status": "Found", "implementation": [], "plans": [{"intervention_mode": "AnyTask", "requirements": [],
+                   "threats": [{"title": "Leak via logs", "threat_level": "Low", "requirement_ids": []},
+                               {"title": " ", "threat_level": "High"}, {"threat_level": "High"}, "junk"]}]}
+        with TempRunDir("full") as run_dir:
+            with open(os.path.join(run_dir, "kura-considered.with.json"), "w") as out:
+                json.dump(session, out)
+            data = build_report.build_data(run_dir)
+        self.assertEqual((len(data["kuraConsidered"]["planRisks"]), data["kuraConsidered"]["untitledThreats"]), (1, 2))
+        self.assertEqual(render_page(data)["headline"], "Kura found at least 1 security risk")
 
     def test_short_threat_titles_and_plan_risk_text_checks(self):
         self.assertEqual(build_report._short_threat_title("denial of service via [zip bomb] in [UploadValidator]"),
@@ -2931,20 +3620,95 @@ class StoryPageTest(unittest.TestCase):
             problems = build_report.check_outcomes(run_dir)
         self.assertTrue(any(p.startswith('planRisks.t.title: plain words instead of "session"') for p in problems), problems)
 
+
     def test_no_section_without_data(self):
         with TempRunDir("full") as run_dir:
             page = render_page(build_report.build_data(run_dir))
-        self.assertIsNone(page["items"])
-        # The top row comes first, then the timeline.
-        self.assertEqual(page["sectionOrder"][:2], ["", "What Kura did"])
-        self.assertEqual(page["runsIndex"], 0)
-        # An empty timeline adds no heading.
-        with TempRunDir("full") as run_dir:
-            data = build_report.build_data(run_dir)
-        data["timeline"] = []
-        page = render_page(data)
-        self.assertNotIn("What Kura did", page["sectionOrder"])
-        self.assertEqual(page["runsIndex"], 0)
+        self.assertEqual(page["blocks"], [])
+        self.assertIsNone(page["suggestions"])
+        self.assertEqual(page["headline"], "Kura\u2019s review details did not load.")
+        self.assertEqual(page["order"][:3], ["task-line", "headline", "fold"])
+
+
+class PlanRiskMergeTest(unittest.TestCase):
+    """One risk is counted once: the same risk raised on another version of the plan is merged, nothing else."""
+
+    @staticmethod
+    def version(*threats):
+        return {"threats": [{"title": t, "threat_level": level, "requirement_ids": ids} for t, level, ids in threats]}
+
+    @staticmethod
+    def item(name, *ids):
+        return {"name": name, "raisedWith": True, "ids": list(ids)}
+
+    def risks(self, plans, entries=(), items=()):
+        return build_report.plan_risks(plans, list(items), [dict(e) for e in entries])["planRisks"]
+
+    def test_the_same_risk_reworded_on_a_later_version_is_one_when_the_agent_says_so(self):
+        plans = [self.version(("Memory exhaustion via uploads in [Api]", "Medium", ["a"])),
+                 self.version(("Server memory exhaustion via concurrent uploads in [Api]", "High", ["b"]))]
+        items = [self.item("Limit uploads", "a"), self.item("Limit uploads and memory", "b")]
+        # New ids and new words: not merged without the agent.
+        self.assertEqual(len(self.risks(plans, items=items)), 2)
+        entries = [{"threat": "Memory exhaustion via uploads in [Api]", "title": "Many uploads could fill memory", "plain": "x."},
+                   {"threat": "Server memory exhaustion via concurrent uploads in [Api]",
+                    "sameAs": "Memory exhaustion via uploads in [Api]"}]
+        (risk,) = self.risks(plans, entries, items)
+        # The highest level, every requirement, and the words of the threat the agent kept.
+        self.assertEqual((risk["risk"], risk["items"], risk["title"]), ("High", ["Limit uploads", "Limit uploads and memory"],
+                                                                         "Many uploads could fill memory"))
+        self.assertEqual(risk["sameAs"], ["Server memory exhaustion via concurrent uploads in [Api]"])
+
+    def test_the_same_title_or_a_shared_requirement_on_another_version_is_one(self):
+        same_title = [self.version(("Leak via logs", "Low", ["a"])), self.version(("Leak  via logs", "Medium", ["b"]))]
+        self.assertEqual([r["risk"] for r in self.risks(same_title)], ["Medium"])
+        shared = [self.version(("Leak via logs", "Low", ["a"])), self.version(("Secrets written to logs", "Low", ["a"]))]
+        self.assertEqual(len(self.risks(shared)), 1)
+
+    def test_a_repeated_title_wins_over_a_requirement_two_risks_share(self):
+        # Version one: A and B share requirement "a"; version two repeats only B. B merges with B, never with A.
+        plans = [self.version(("Risk A", "Low", ["a"]), ("Risk B", "High", ["a"])), self.version(("Risk B", "Medium", ["a"]))]
+        self.assertEqual([(r["threat"], r["sameAs"], r["risk"]) for r in self.risks(plans)],
+                         [("Risk B", [], "High"), ("Risk A", [], "Low")])
+
+    def test_a_requirement_repeated_on_three_versions_is_one_risk(self):
+        plans = [self.version(("Risk one", "Low", ["a"])), self.version(("Risk two", "Low", ["a"])), self.version(("Risk three", "High", ["a"]))]
+        self.assertEqual([(r["threat"], r["risk"]) for r in self.risks(plans)], [("Risk one", "High")])
+
+    def test_a_check_without_a_title_is_kept(self):
+        plans = [self.version(("Risk one", "Low", ["a"]))]
+        (risk,) = self.risks(plans, [{"threat": "Risk one", "check": {"holds": False, "reason": "No such users."}}])
+        self.assertEqual((risk["check"]["holds"], risk["title"]), (False, "Risk one"))
+
+    def test_the_agents_same_as_wins_over_a_shared_requirement(self):
+        plans = [self.version(("Risk A", "Low", ["a"]), ("Risk B", "Low", ["b"])), self.version(("Risk C", "High", ["a"]))]
+        risks = self.risks(plans, [{"threat": "Risk C", "sameAs": "Risk B"}])
+        self.assertEqual([(r["threat"], r["sameAs"], r["risk"]) for r in risks], [("Risk B", ["Risk C"], "High"), ("Risk A", [], "Low")])
+
+    def test_one_unambiguous_shared_requirement_is_enough(self):
+        plans = [self.version(("Risk A", "Low", ["a", "b"]), ("Risk X", "Low", ["b"])), self.version(("Risk A again", "Low", ["a", "b"]))]
+        self.assertEqual([r["threat"] for r in self.risks(plans)], ["Risk A", "Risk X"])
+
+    def test_a_requirement_is_ambiguous_only_on_the_version_that_shares_it(self):
+        # B names x only on version two; A (version one) and C (version three) still share x alone.
+        plans = [self.version(("Risk A", "Low", ["x"]), ("Risk B", "Low", ["y"])), self.version(("Risk B", "Low", ["x"])),
+                 self.version(("Risk C", "Low", ["x"]))]
+        self.assertEqual(len(self.risks(plans)), 2)
+
+    def test_a_requirement_is_ambiguous_only_where_the_pair_names_it(self):
+        plans = [self.version(("Risk A", "Low", ["y"]), ("Risk B", "Low", ["x"])), self.version(("Risk A", "Low", ["x"])),
+                 self.version(("Risk C", "Low", ["x"]), ("Risk B", "Low", ["z"]))]
+        self.assertEqual(sorted(r["threat"] for r in self.risks(plans)), ["Risk A", "Risk B"])
+
+    def test_two_risks_of_one_version_are_never_merged(self):
+        # Similar requirement names, even a shared id and the agent's sameAs: one version lists each risk once.
+        plans = [self.version(("Too many uploads at once", "Medium", ["a"]), ("Too many downloads at once", "Medium", ["a", "b"]))]
+        entries = [{"threat": "Too many downloads at once", "sameAs": "Too many uploads at once"}]
+        items = [self.item("Limit uploads", "a"), self.item("Limit downloads", "b")]
+        self.assertEqual(len(self.risks(plans, entries, items)), 2)
+        # Different risks on two versions are not merged by look-alike names either.
+        plans = [self.version(("Too many uploads at once", "Medium", ["a"])), self.version(("Too many downloads at once", "Medium", ["b"]))]
+        self.assertEqual(len(self.risks(plans, items=[self.item("Limit uploads", "a"), self.item("Limit uploads too", "b")])), 2)
 
 
 THREAT_SAFE = {"title": "[Unauthorized File Access] via [ID Enumeration]", "severity": 4, "outcome": "Covered",
@@ -2973,11 +3737,11 @@ class CodeCaughtTest(unittest.TestCase):
 
     OUTCOMES = {"requirements": [], "codeReview": [
         {"threat": THREAT_SAFE["title"], "title": "Others' files stay hidden", "plain": "One customer could open another's file.",
-         "outcome": "already_safe", "safeBecause": "Each file is looked up by its task too.", "withoutHandled": True},
+         "outcome": "already_safe", "safeBecause": "Each file is looked up by its task too.", "withoutHandled": True, "check": HOLDS},
         {"threat": "[memory exhaustion]  via [large uploads]", "title": "Big uploads at once", "plain": "Many big uploads could fill memory.",
-         "outcome": "fixed", "withoutHandled": False},
+         "outcome": "fixed", "withoutHandled": False, "check": HOLDS},
         {"threat": THREAT_OPEN["title"], "title": "Error details", "plain": "Errors could show inner details.",
-         "outcome": "not_fixed", "safeBecause": "ignored unless already safe", "withoutHandled": False}]}
+         "outcome": "not_fixed", "safeBecause": "ignored unless already safe", "withoutHandled": False, "check": HOLDS}]}
 
     def test_items_from_outcomes_highest_risk_first(self):
         kc = self.build(self.OUTCOMES)["kuraConsidered"]
@@ -2991,7 +3755,10 @@ class CodeCaughtTest(unittest.TestCase):
         self.assertEqual(caught[0]["evidence"], [{"file": "src/upload.js", "line": None}])
         self.assertEqual(caught[1]["evidence"], [{"file": "src/upload.js", "line": 40}])
         self.assertEqual([c["withoutHandled"] for c in caught], [True, False, False])
+        self.assertEqual([c["withoutJudged"] for c in caught], [True, True, True])
         self.assertEqual(kc["pending"], 0)
+        # No judgment: the page may not say the run without Kura failed to guard against it.
+        self.assertEqual([c["withoutJudged"] for c in self.build()["kuraConsidered"]["codeCaught"]], [False, False, False])
 
     def test_without_outcomes_clovers_record_decides_and_items_wait(self):
         kc = self.build()["kuraConsidered"]
@@ -3016,6 +3783,62 @@ class CodeCaughtTest(unittest.TestCase):
         half["requirements"][1]["status"] = "Resolved"
         self.assertEqual(self.build(threats=(half,))["kuraConsidered"]["codeCaught"][0]["outcome"], "fixed")
 
+    def test_check_outcomes_lists_risk_titles_and_side_lines_that_are_too_long(self):
+        twelve, thirteen = " ".join(["word"] * 15), " ".join(["word"] * 16)
+        ten, eleven = " ".join(["word"] * 10), " ".join(["word"] * 11)
+        outcomes = {"planRisks": [{"threat": "p", "title": thirteen, "plain": "Fine."}, {"threat": "q", "title": twelve, "plain": "Fine."}],
+                    "codeReview": [{"threat": "t", "title": thirteen, "plain": "Fine.", "outcome": "fixed", "withoutHandled": False,
+                                    "withoutPlain": eleven, "withPlain": ten}],
+                    # Requirement titles keep the sentence limit only; their sides have the side limit.
+                    "requirements": [dict(judged("r", False, True, title=" ".join(["word"] * 13)),
+                                          without={"handled": False, "plain": eleven, "evidence": []})]}
+        with TempRunDir("full") as run_dir:
+            with open(os.path.join(run_dir, "outcomes.json"), "w") as out:
+                json.dump(outcomes, out)
+            problems = build_report.check_outcomes(run_dir)
+        self.assertEqual(sorted(p.split(":")[0] for p in problems),
+                         ["codeReview.t.title", "codeReview.t.withoutPlain", "planRisks.p.title", "r.without.plain"])
+        self.assertIn("planRisks.p.title: 16 words, at most 15 here: " + thirteen, problems)
+        self.assertIn("r.without.plain: 11 words, at most 10 here: " + eleven, problems)
+
+    def test_check_outcomes_asks_whose_code_each_evidence_line_is_in(self):
+        with TempRunDir("full") as run_dir:
+            with open(os.path.join(run_dir, "outcomes.json"), "w") as out:
+                json.dump({"planRisks": [{"threat": "p", "title": "A title", "plain": "Fine.", "check": {
+                    "holds": True, "reason": "Anyone can do it.",
+                    "evidence": [{"file": "a.js", "line": 1, "side": "with"}, {"file": "b.js", "line": 2}]}}],
+                           "codeReview": [{"threat": "c", "title": "A title", "plain": "Fine.", "outcome": "fixed", "check": {
+                    "holds": True, "reason": "Anyone can do it.", "evidence": [{"file": "a.js", "line": 1, "side": "either"}]}}]}, out)
+            problems = build_report.check_outcomes(run_dir)
+        self.assertEqual(problems, ["planRisks.p.check.evidence[1].side: must be without, with or both",
+                                    "codeReview.c.check.evidence[0].side: must be without, with or both"])
+
+    def test_a_risk_title_loses_its_full_stop(self):
+        plans = [{"threats": [{"title": "Risk one", "threat_level": "Low", "requirement_ids": []}]}]
+        (risk,) = build_report.plan_risks(plans, [], [{"threat": "Risk one", "title": "Links never expire, so anyone could open them. "}])["planRisks"]
+        self.assertEqual(risk["title"], "Links never expire, so anyone could open them")
+
+    def test_check_outcomes_reads_the_risk_checks(self):
+        with TempRunDir("full") as run_dir:
+            with open(os.path.join(run_dir, "outcomes.json"), "w") as out:
+                json.dump({"planRisks": [{"threat": "p", "title": "A title", "plain": "Fine.",
+                                          "check": {"holds": False, "reason": "The endpoint is internal.", "levelTooHigh": "Fine."}}]}, out)
+            problems = build_report.check_outcomes(run_dir)
+        self.assertTrue(any(p.startswith('planRisks.p.check.reason: plain words instead of "endpoint"') for p in problems), problems)
+
+    def test_an_older_outcomes_file_still_builds(self):
+        # Before side lines: long side sentences, a fragment title, no withoutPlain / withPlain.
+        older = {"verdict": {"without": "x", "with": "y"},
+                 "codeReview": [{"threat": THREAT_FIXED["title"], "title": "Big uploads", "plain": "Big files fill memory.",
+                                 "outcome": "fixed", "withoutHandled": False}]}
+        data = self.build(threats=(THREAT_FIXED,), outcomes=older)
+        (item,) = data["kuraConsidered"]["codeCaught"]
+        # No check yet: it builds, waits for one, and shows as not checked.
+        self.assertEqual((item["withoutPlain"], item["withPlain"], item["judged"], item["check"]["holds"]), (None, None, False, None))
+        if shutil.which("node"):
+            page = render_page(data)
+            self.assertEqual([c["line"] for c in page["rows"][0]["cells"]], [None, None])
+
     def test_check_outcomes_reads_the_code_review_text(self):
         bad = {"codeReview": [{"threat": "t", "title": "Check the session", "plain": "Fine.", "outcome": "maybe",
                                "safeBecause": "The endpoint filters it."}]}
@@ -3028,47 +3851,88 @@ class CodeCaughtTest(unittest.TestCase):
         self.assertTrue(any(p.startswith('codeReview.t.safeBecause: plain words instead of "endpoint"') for p in problems))
 
     @unittest.skipUnless(shutil.which("node"), "node is needed to render the page")
-    def test_the_top_tile_the_timeline_and_the_cards_agree_on_the_code_review(self):
+    def test_the_headline_the_timeline_and_the_blocks_agree_on_the_code_review(self):
         for outcomes, step in ((self.OUTCOMES, "Kura checked the final code for 3 threats: 1 fixed, 1 already safe, 1 not fixed."),
                                (None, None)):
             data = self.build(outcomes) if outcomes else self.build(threats=())
             # Its code review finished (the Kura log of the fixture holds only the plan verdict).
             data["runs"]["with"].setdefault("kuraReview", {})["impl"] = {"accepted": 1, "completed": 1}
             data["timeline"] = build_report.timeline(data["runs"]["with"], data["kuraConsidered"])
+            data["codeReviewState"] = "done"
             page = render_page(data)
-            cards = len(page["codeCards"] or [])
-            threats = page["counts"][0]
-            self.assertEqual(threats[2].split(" \u00b7 ")[1], "%d in the code" % cards)
-            code_step = [s for s in page["steps"] if s.startswith("Kura checked the final code")]
-            if cards:
-                self.assertEqual(code_step, [step])
+            code = page["blocks"]
+            if outcomes:
+                self.assertEqual(data["timeline"][-1]["lead"] + data["timeline"][-1]["rest"], step)
+                self.assertEqual(len(code), 3)
+                self.assertEqual(page["headline"], "Kura prevented 1 security risk")
                 self.assertNotIn("found nothing new", page["text"])
             else:
-                self.assertEqual(code_step, ["Kura checked the final code. It found nothing new."])
+                self.assertEqual(code, [])
+                self.assertEqual(page["headline"], "Kura found no security risks.")
+                self.assertIn("Kura\u2019s code review found nothing new.", page["calm"])
 
     @unittest.skipUnless(shutil.which("node"), "node is needed to render the page")
-    def test_the_section(self):
+    def test_the_blocks(self):
         page = render_page(self.build(self.OUTCOMES))
-        # Inside What Kura changed, its second stage; no section of its own.
-        self.assertEqual(page["sectionOrder"][0:3], ["", "What Kura did", "What Kura changed"])
-        safe, fixed, still = page["codeCards"]
-        self.assertEqual(safe["chips"], [["chip outcome safe", "Already safe \u2013 Kura checked"], ["chip", "Risk: High"]])
-        self.assertEqual(fixed["chips"][0], ["chip outcome fixed", "Fixed after Kura asked"])
-        self.assertEqual(still["chips"][0], ["chip outcome open", "Not fixed"])
-        self.assertEqual(safe["title"], "Others' files stay hidden")
-        self.assertIn("Others' files stay hiddenOne customer could open another's file.", safe["text"])
-        self.assertIn("Safe because Each file is looked up by its task too.", safe["text"])
-        self.assertIn("The run without Kura also guarded against this.", safe["text"])
-        self.assertNotIn("also guarded", fixed["text"])
-        self.assertEqual(fixed["files"], ["upload.js:40"])
-        self.assertEqual(page["codeQuiet"], [])
-        self.assertNotIn("Nothing Kura raised was done only", page["changedText"])
+        # In the headline's order: prevented, not fixed, already safe.
+        fixed, still, safe = page["blocks"]
+        self.assertEqual((safe["title"], safe["where"], safe["plain"]),
+                         ("Others' files stay hidden", "High risk.", "One customer could open another's file."))
+        self.assertEqual([[side["h"], side["state"]] for side in safe["pairs"][0]],
+                         [["Without Kura", "Guarded against this too."], ["With Kura", "Already safe. Kura checked."]])
+        self.assertIn("Each file is looked up by its task too.", safe["pairs"][0][1]["text"])
+        # Green only for the real fix: not already safe, not fixed.
+        self.assertEqual([b["pairs"][0][1]["cls"] for b in page["blocks"]], ["side with gain", "side with", "side with"])
+        self.assertEqual(safe["notes"], [])  # its Without Kura side says so already
+        data = self.build(self.OUTCOMES)
+        data["kuraConsidered"]["codeCaught"][1]["withoutHandled"] = True
+        fixed_too = render_page(data)["blocks"][0]
+        self.assertEqual(fixed_too["notes"], ["The run without Kura also guarded against this."])
+        self.assertEqual(fixed_too["pairs"][0][1]["cls"], "side with")  # guarded without Kura too: no green
+        self.assertEqual([side["state"] for side in fixed["pairs"][0]], ["Did not guard against this.", "Fixed after Kura asked."])
+        self.assertEqual(fixed["notes"], [])
+        self.assertEqual(fixed["pairs"][0][1]["files"], [["upload.js:40", "src/upload.js"]])
+        self.assertEqual(still["pairs"][0][1]["state"], "Not fixed.")
+        # Calm lines go into Run details.
+        self.assertEqual(page["quiet"], [])
+        self.assertEqual(page["calm"], ["Kura found no risks in the plan."])
+        self.assertIn("Kura found no risks in the plan.", page["runDetails"])
+        # No plan/code split: only the risk level.
+        self.assertEqual([b["where"] for b in page["blocks"]], ["Medium risk.", "Low risk.", "High risk."])
+        self.assertNotIn("Found in the", page["text"])
 
     @unittest.skipUnless(shutil.which("node"), "node is needed to render the page")
-    def test_no_section_without_code_review_threats(self):
+    def test_without_kura_is_said_only_as_judged(self):
+        # No judgment of the run without Kura: never "did not guard".
+        page = render_page(self.build())
+        self.assertEqual({b["pairs"][0][0]["state"] for b in page["blocks"]}, {"Not checked yet."})
+        self.assertNotIn("Did not guard", page["text"])
+        # A baseline cut off by its limit: unknown, not a miss.
+        data = self.build(self.OUTCOMES)
+        data["runs"]["without"]["status"] = "timed_out"
+        page = render_page(data)
+        # A warning that keeps the comparison valid keeps the numbers and the table, and the blocks in Details.
+        self.assertEqual(page["order"][2:6], ["numbers", "risk-table", "trust", "fold"])
+        self.assertIn("The run without Kura did not finish.", page["quiet"])
+        # The run without Kura is compared in the table only: no box speaks for it.
+        self.assertEqual([t["label"] for t in page["tiles"]], ["Risks found", "Fixed with Kura", "Suggestions"])
+        self.assertIsNone(page["invalidFindings"])
+        self.assertEqual([b["pairs"][0][0]["state"] for b in page["blocks"]],
+                         ["Did not finish, so this is not known.", "Did not finish, so this is not known.",
+                          "Guarded against this too."])
+        # Unknown without Kura: the fix is not shown as a gain.
+        self.assertEqual([b["pairs"][0][1]["cls"] for b in page["blocks"]], ["side with", "side with", "side with"])
+        # Not judged without Kura: no gain either.
+        page = render_page(self.build())
+        self.assertFalse(any("gain" in b["pairs"][0][1]["cls"] for b in page["blocks"]))
+
+    @unittest.skipUnless(shutil.which("node"), "node is needed to render the page")
+    def test_no_block_without_code_review_threats(self):
         page = render_page(self.build({"requirements": []}, threats=()))
-        self.assertIsNone(page["codeCards"])
-        self.assertEqual(len(page["codeQuiet"]), 1)
+        self.assertEqual(page["blocks"], [])
+        # Nothing found in the plan is calm (Run details); a code review that did not run stays on the page.
+        self.assertEqual(page["calm"], ["Kura found no risks in the plan."])
+        self.assertEqual(len(page["quiet"]), 1)
 
     def test_the_review_states_come_from_kuras_log(self):
         line = "[2026-12-08 12:01:00.000] [INFO] [pid=2] %s\n"
@@ -3077,6 +3941,9 @@ class CodeCaughtTest(unittest.TestCase):
                                 (PlanSectionTest.verdict(True, 0) + line % "impl-review: pending task=t1 session=s", "approved", "unfinished"),
                                 (PlanSectionTest.verdict(True, 0) + line % "impl-review: pending task=t1 session=s" +
                                  line % "impl-review: completed requirements=0 polls=1 session=s", "approved", "done"),
+                                # A completion with no accepted task: the enforcement-off reply, not a review.
+                                (PlanSectionTest.verdict(True, 0) + line % "impl-review: completed requirements=0 polls=0 session=s",
+                                 "approved", "none"),
                                 ("", "none", "none")):
             with TempRunDir("full") as run_dir:
                 with open(os.path.join(run_dir, "with.kura.log"), "w") as log_file:

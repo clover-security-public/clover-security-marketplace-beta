@@ -1586,7 +1586,7 @@ finish_cmd() {
   # then runs open-report: opening now would show Kura's raw text and "not checked".
   touch "$STATE/finished"
   if [ "$REPORT_PENDING" = true ]; then
-    echo "report opened: no (write outcomes.json, then run open-report --run-dir $RUN_DIR)"
+    echo "report opened: no (write outcomes.json with the missing items above, then run open-report --run-dir $RUN_DIR)"
   elif [ "$REPORT_WORDING" = true ]; then
     echo "report opened: no (reword outcomes.json as listed, then run open-report --run-dir $RUN_DIR)"
   else
@@ -1643,8 +1643,10 @@ build_report_file() {
   fi)" || die "the report builder failed; the run data is in $RUN_DIR"
   [ -z "$out" ] || printf '%s\n' "$out"
   REPORT_PENDING=false REPORT_WORDING=false
-  if printf '%s\n' "$out" | grep -q '^outcomes pending: '; then REPORT_PENDING=true; fi
-  if printf '%s\n' "$out" | grep -q '^outcomes check: '; then REPORT_WORDING=true; fi
+  # Matched in the shell, not through a pipe: a grep -q that stops early would cut a long output with SIGPIPE, and
+  # pipefail would then read as no match.
+  case $'\n'"$out" in *$'\n''outcomes pending: '*) REPORT_PENDING=true ;; esac
+  case $'\n'"$out" in *$'\n''outcomes check: '*) REPORT_WORDING=true ;; esac
 }
 
 # --- open-report --------------------------------------------------------------------
@@ -1663,9 +1665,12 @@ open_report_cmd() {
   load_config "$run_dir"
   [ -f "$STATE/finished" ] || die "finish has not completed for this run dir (run-pair.sh finish --run-dir $RUN_DIR)"
   build_report_file
-  # outcomes.json still has a missing verdict, jargon or long sentences (listed above): the agent rewords it
-  # first. --skip-check opens it anyway.
-  if [ "$REPORT_WORDING" = true ] && [ "$skip_check" != true ]; then
+  # Items still wait for outcomes.json ("outcome missing:" lines above), or it still has a missing verdict, jargon or
+  # long sentences: the agent fills or rewords them first, so the report opens once, complete, and the result event
+  # goes out only then. --skip-check opens it anyway, so a run never gets stuck.
+  if [ "$REPORT_PENDING" = true ] && [ "$skip_check" != true ]; then
+    echo "report opened: no (add the missing items above to outcomes.json, then run open-report again)"
+  elif [ "$REPORT_WORDING" = true ] && [ "$skip_check" != true ]; then
     echo "report opened: no (reword outcomes.json as listed, then run open-report again)"
   else
     open_report "$RUN_DIR/report.html" --force
